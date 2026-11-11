@@ -62,35 +62,79 @@ async def main():
         zone = {co.data.zones[e.index]["Name"]: e for e in ents[1:]}
         orig_sys = {k: co.data.system[k] for k in ("SysOn", "SysMode", "SysFan")}
         orig_z = {i: (z["Mode"], z["Setpoint"]) for i, z in co.data.zones.items()}
-        print("original:", orig_sys, {co.data.zones[i]["Name"]: v for i, v in orig_z.items()})
+        print(
+            "original:",
+            orig_sys,
+            {co.data.zones[i]["Name"]: v for i, v in orig_z.items()},
+        )
         try:
             if co.data.system["SysOn"]:
                 await ac.async_turn_off()
 
             first, _, _ = await timed(
-                "Master on (AC off)", zone["Master"].async_turn_on(), ac, zone, zone["Master"])
-            check("Master on: shown at once as auto with the AC on",
-                  first["Master"] == "auto" and first["AC"] != "off", first)
-            check("Master on: the bridge confirms, status ready",
-                  co.data.system["SysOn"] == 1 and zone["Master"].status == "ready"
-                  and not co._wants, (co._wants, zone["Master"].status))
+                "Master on (AC off)",
+                zone["Master"].async_turn_on(),
+                ac,
+                zone,
+                zone["Master"],
+            )
+            check(
+                "Master on: shown at once as auto with the AC on",
+                first["Master"] == "auto" and first["AC"] != "off",
+                first,
+            )
+            check(
+                "Master on: the bridge confirms, status ready",
+                co.data.system["SysOn"] == 1
+                and zone["Master"].status == "ready"
+                and not co._wants,
+                (co._wants, zone["Master"].status),
+            )
 
             first, _, _ = await timed(
-                "Bedroom on (AC on)", zone["Bedroom"].async_turn_on(), ac, zone, zone["Bedroom"])
-            check("Bedroom on: confirmed", str(zone["Bedroom"].hvac_mode) == "auto"
-                  and zone["Bedroom"].status == "ready", zone["Bedroom"].status)
+                "Bedroom on (AC on)",
+                zone["Bedroom"].async_turn_on(),
+                ac,
+                zone,
+                zone["Bedroom"],
+            )
+            check(
+                "Bedroom on: confirmed",
+                str(zone["Bedroom"].hvac_mode) == "auto"
+                and zone["Bedroom"].status == "ready",
+                zone["Bedroom"].status,
+            )
 
             first, _, _ = await timed(
-                "Master off (Bedroom still on)", zone["Master"].async_turn_off(), ac, zone,
-                zone["Master"])
-            check("Master off: the AC stays on", co.data.system["SysOn"] == 1, co.data.system["SysOn"])
+                "Master off (Bedroom still on)",
+                zone["Master"].async_turn_off(),
+                ac,
+                zone,
+                zone["Master"],
+            )
+            check(
+                "Master off: the AC stays on",
+                co.data.system["SysOn"] == 1,
+                co.data.system["SysOn"],
+            )
 
             first, _, _ = await timed(
-                "Bedroom off (last zone)", zone["Bedroom"].async_turn_off(), ac, zone,
-                zone["Bedroom"])
-            check("Last zone off: shown at once with the AC off", first["AC"] == "off", first)
-            check("Last zone off: the bridge confirms the AC off",
-                  co.data.system["SysOn"] == 0 and ac.status == "ready", ac.status)
+                "Bedroom off (last zone)",
+                zone["Bedroom"].async_turn_off(),
+                ac,
+                zone,
+                zone["Bedroom"],
+            )
+            check(
+                "Last zone off: shown at once with the AC off",
+                first["AC"] == "off",
+                first,
+            )
+            check(
+                "Last zone off: the bridge confirms the AC off",
+                co.data.system["SysOn"] == 0 and ac.status == "ready",
+                ac.status,
+            )
         finally:
             print("\nrestoring...")
             await asyncio.sleep(1)
@@ -115,7 +159,11 @@ async def main():
             await co.async_refresh()
             now_sys = {k: co.data.system[k] for k in orig_sys}
             now_z = {i: (z["Mode"], z["Setpoint"]) for i, z in co.data.zones.items()}
-            check("restored", now_sys == orig_sys and now_z == orig_z, f"{now_sys} {now_z}")
+            check(
+                "restored",
+                now_sys == orig_sys and now_z == orig_z,
+                f"{now_sys} {now_z}",
+            )
     print("\nALL PASSED" if not fails else f"\nFAILED: {fails}")
 
 
