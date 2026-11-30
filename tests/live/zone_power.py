@@ -61,7 +61,10 @@ async def main():
         ents = []
         await climate.async_setup_entry(None, entry, ents.extend)
         ac = ents[0]
-        zone = {co.data.zones[e.index]["Name"]: e for e in ents[1:]}
+        # The first two temperature-controlled zones, whatever they are called.
+        auto = [e for e in ents[1:] if e._is_auto_zone][:2]
+        zone = dict(zip(("A", "B"), auto, strict=True))
+        print("zone A:", auto[0].index + 1, " zone B:", auto[1].index + 1)
         orig_sys = {k: co.data.system[k] for k in ("SysOn", "SysMode", "SysFan")}
         orig_z = {i: (z["Mode"], z["Setpoint"]) for i, z in co.data.zones.items()}
         print(
@@ -74,58 +77,57 @@ async def main():
                 await ac.async_turn_off()
 
             first, _, _ = await timed(
-                "Master on (AC off)",
-                zone["Master"].async_turn_on(),
+                "Zone A on (AC off)",
+                zone["A"].async_turn_on(),
                 ac,
                 zone,
-                zone["Master"],
+                zone["A"],
             )
             check(
-                "Master on: shown at once as auto with the AC on",
-                first["Master"] == "auto" and first["AC"] != "off",
+                "Zone A on: shown at once as auto with the AC on",
+                first["A"] == "auto" and first["AC"] != "off",
                 first,
             )
             check(
-                "Master on: the bridge confirms, status ready",
+                "Zone A on: the bridge confirms, status ready",
                 co.data.system["SysOn"] == 1
-                and zone["Master"].status == "ready"
+                and zone["A"].status == "ready"
                 and not co._wants,
-                (co._wants, zone["Master"].status),
+                (co._wants, zone["A"].status),
             )
 
             first, _, _ = await timed(
-                "Bedroom on (AC on)",
-                zone["Bedroom"].async_turn_on(),
+                "Zone B on (AC on)",
+                zone["B"].async_turn_on(),
                 ac,
                 zone,
-                zone["Bedroom"],
+                zone["B"],
             )
             check(
-                "Bedroom on: confirmed",
-                str(zone["Bedroom"].hvac_mode) == "auto"
-                and zone["Bedroom"].status == "ready",
-                zone["Bedroom"].status,
+                "Zone B on: confirmed",
+                str(zone["B"].hvac_mode) == "auto" and zone["B"].status == "ready",
+                zone["B"].status,
             )
 
             first, _, _ = await timed(
-                "Master off (Bedroom still on)",
-                zone["Master"].async_turn_off(),
+                "Zone A off (zone B still on)",
+                zone["A"].async_turn_off(),
                 ac,
                 zone,
-                zone["Master"],
+                zone["A"],
             )
             check(
-                "Master off: the AC stays on",
+                "Zone A off: the AC stays on",
                 co.data.system["SysOn"] == 1,
                 co.data.system["SysOn"],
             )
 
             first, _, _ = await timed(
-                "Bedroom off (last zone)",
-                zone["Bedroom"].async_turn_off(),
+                "Zone B off (last zone)",
+                zone["B"].async_turn_off(),
                 ac,
                 zone,
-                zone["Bedroom"],
+                zone["B"],
             )
             check(
                 "Last zone off: shown at once with the AC off",

@@ -1,4 +1,4 @@
-"""Live: Study airflow through the number entities; nothing else moves."""
+"""Live: zone 2's airflow through the number entities; nothing else moves."""
 
 import pathlib
 import sys
@@ -43,7 +43,7 @@ async def main():
         zmin = next(e for e in nums if e.index == 1 and e._field == "MinAir")
         zmax = next(e for e in nums if e.index == 1 and e._field == "MaxAir")
         orig = (zmin.native_value, zmax.native_value)
-        print("Study min/max:", orig)
+        print("zone 2 min/max:", orig)
         try:
             await zmax.async_set_native_value(90)
             await zmin.async_set_native_value(10)
