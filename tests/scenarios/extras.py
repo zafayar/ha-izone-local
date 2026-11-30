@@ -172,6 +172,15 @@ async def main():
             clim[0].extra_state_attributes["sleep_timer"] == 95,
             clim[0].extra_state_attributes,
         )
+        SYS["SysOn"] = 0
+        await co.async_refresh()
+        check(
+            "climate sleep_timer attribute: 0 with the AC off",
+            clim[0].extra_state_attributes["sleep_timer"] == 0,
+            clim[0].extra_state_attributes,
+        )
+        SYS["SysOn"] = 1
+        await co.async_refresh()
         check(
             "AC device named from Tag1 without padding",
             clim[0]._attr_device_info["name"] == "Home",

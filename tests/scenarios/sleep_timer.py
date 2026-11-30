@@ -206,8 +206,11 @@ async def main():
         SYS["SysOn"], SYS["SleepTimerM"] = 0, 12
         await co.async_refresh()
         check(
-            "AC off: shown as off",
-            timer.current_option == "off" and left.native_value == 0,
+            "AC off: shown as off, 0 minutes left everywhere",
+            timer.current_option == "off"
+            and left.native_value == 0
+            and timer.extra_state_attributes["minutes_left"] == 0,
+            timer.extra_state_attributes,
         )
         cmds.clear()
         await timer.async_select_option("off")

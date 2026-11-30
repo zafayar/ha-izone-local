@@ -28,6 +28,7 @@ from .const import (
     SENS_TYPE_WIRELESS,
     firmware_label,
     sensor_faulted,
+    sleep_timer_left,
     zone_name,
 )
 from .coordinator import IZoneConfigEntry, IZoneCoordinator
@@ -92,9 +93,8 @@ SYSTEM_SENSORS = (
         device_class=SensorDeviceClass.DURATION,
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfTime.MINUTES,
-        # Counted down by the controller once a minute; turning the AC off
-        # ends the timer, whatever the bridge still reports.
-        value_fn=lambda d: (d.get("SleepTimerM") or 0) if d.get("SysOn") else 0,
+        # Counted down by the controller once a minute.
+        value_fn=sleep_timer_left,
     ),
 )
 

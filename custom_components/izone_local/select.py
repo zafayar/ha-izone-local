@@ -8,7 +8,7 @@ from homeassistant.components.select import SelectEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import SLEEP_TIMER_OPTIONS, sleep_timer_option
+from .const import SLEEP_TIMER_OPTIONS, sleep_timer_left, sleep_timer_option
 from .coordinator import SLEEP_TIMER_KEY, IZoneConfigEntry, IZoneCoordinator, PendingKey
 from .entity import IZoneEntity
 
@@ -43,14 +43,12 @@ class IZoneSleepTimer(IZoneEntity, SelectEntity):
 
     @property
     def current_option(self) -> str:
-        if not self.system.get("SysOn"):
-            return "off"  # turning the AC off ends the timer
-        return sleep_timer_option(self.system.get("SleepTimerM"))
+        return sleep_timer_option(sleep_timer_left(self.system))
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         return {
-            "minutes_left": self.system.get("SleepTimerM") or 0,
+            "minutes_left": sleep_timer_left(self.system),
             "status": self.status,
             "pending": self.pending,
         }

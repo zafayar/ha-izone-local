@@ -74,6 +74,12 @@ SLEEP_TIMER_OPTIONS = {
 SLEEP_TIMER_SETTLE = 15
 
 
+def sleep_timer_left(system: dict) -> int:
+    """Minutes left on the sleep timer: 0 with none, and 0 with the AC off
+    (turning it off ends the timer, whatever the bridge still reports)."""
+    return (system.get("SleepTimerM") or 0) if system.get("SysOn") else 0
+
+
 def sleep_timer_option(minutes: int | None) -> str:
     """The panel step showing the minutes left: the next one up (5 h 59 min
     left shows as 6 h), or off."""

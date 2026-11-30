@@ -174,7 +174,7 @@ class IZoneSystemClimate(_TemperatureLimits, IZoneEntity, ClimateEntity):
             "return_temperature": from_centi(self.system.get("Temp")),
             "control_zone": self._control_zone,
             # Minutes left (SleepTimer only echoes the last value set).
-            "sleep_timer": self.system.get("SleepTimerM") or 0,
+            "sleep_timer": c.sleep_timer_left(self.system),
             "status": self.status,
             "pending": self.pending,
         }
