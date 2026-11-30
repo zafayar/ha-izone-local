@@ -192,20 +192,39 @@ async def main():
         result = await step(flow.async_step_discovery_confirm({}))
         check("confirmed: created", result["type"] == "create_entry", result)
 
-        # Known bridge at a new address: the entry gets the new address.
-        ConfigFlow.entries = [
-            ConfigEntry({"host": "10.0.0.1", "uid": "000012345"}, unique_id="000012345")
-        ]
-        result = await step(
-            new_flow("integration_discovery").async_step_integration_discovery(
-                {"host": "10.0.0.2", "uid": "000012345"}
+        # Known bridge at a new address: the entry gets it, but only once that
+        # address answers as the same bridge (a reply alone can be spoofed).
+        async def rediscover(new_host):
+            ConfigFlow.entries = [
+                ConfigEntry(
+                    {"host": "10.0.0.1", "uid": "000012345"}, unique_id="000012345"
+                )
+            ]
+            result = await step(
+                new_flow("integration_discovery").async_step_integration_discovery(
+                    {"host": new_host, "uid": "000012345"}
+                )
             )
-        )
+            return result["reason"], ConfigFlow.entries[0].data["host"]
+
         check(
-            "discovered at a new address: entry updated, flow aborted",
-            result["reason"] == "already_configured"
-            and ConfigFlow.entries[0].data["host"] == "10.0.0.2",
-            result,
+            "discovered at a new address that answers as it: entry updated",
+            await rediscover(host) == ("already_configured", host),
+        )
+        B["uid"] = "999"
+        check(
+            "the new address answers as another bridge: address kept",
+            await rediscover(host) == ("already_configured", "10.0.0.1"),
+        )
+        B["uid"], B["down"] = "000012345", True
+        check(
+            "nothing answers at the new address: address kept",
+            await rediscover(host) == ("already_configured", "10.0.0.1"),
+        )
+        B["down"] = False
+        check(
+            "discovered at its own address: nothing to change",
+            await rediscover("10.0.0.1") == ("already_configured", "10.0.0.1"),
         )
 
         # Reconfigure: same bridge at a new address; another bridge; unreachable.

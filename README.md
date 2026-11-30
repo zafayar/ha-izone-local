@@ -327,8 +327,9 @@ under **Discovered** in Devices & services; click **Add** to set it up.
 
 The bridge is recognised by its ID, so it can't be added twice. If its
 address changes, discovery updates the entry on its own (when broadcasts
-reach Home Assistant); otherwise use **Reconfigure** on the entry and enter
-the new address.
+reach Home Assistant), once the bridge answers at the new address with the
+same ID. A discovery reply is ignored unless it comes from the address it
+gives. Otherwise use **Reconfigure** on the entry and enter the new address.
 
 ### Options
 

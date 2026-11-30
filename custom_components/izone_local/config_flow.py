@@ -105,8 +105,16 @@ class IZoneLocalConfigFlow(ConfigFlow, domain=DOMAIN):
         """A bridge found on the network (see discovery.py)."""
         host, uid = discovery_info[CONF_HOST], discovery_info[CONF_UID]
         await self.async_set_unique_id(uid)
-        # Known bridge: keep its entry's address current (this reloads it).
-        self._abort_if_unique_id_configured(updates={CONF_HOST: host})
+        entry = next(
+            (e for e in self._async_current_entries() if e.unique_id == uid), None
+        )
+        if entry is not None:
+            # Known bridge: keep its entry's address current (this reloads
+            # it), but only once the new address answers as this bridge. A
+            # discovery reply alone could come from anything on the network.
+            if entry.data.get(CONF_HOST) != host and await self._is_bridge(host, uid):
+                self._abort_if_unique_id_configured(updates={CONF_HOST: host})
+            self._abort_if_unique_id_configured()
         self._discovered = {uid: DiscoveredBridge(uid=uid, host=host)}
         self.context["title_placeholders"] = {"host": host}
         return await self.async_step_discovery_confirm()
@@ -156,6 +164,19 @@ class IZoneLocalConfigFlow(ConfigFlow, domain=DOMAIN):
             _LOGGER.debug("Cannot connect to %s: %s", host, err)
             return None
         return uid or host, system
+
+    async def _is_bridge(self, host: str, uid: str) -> bool:
+        """Whether the bridge with this ID answers at `host`."""
+        found = await self._async_probe(host)
+        if found is None or found[0] != uid:
+            _LOGGER.info(
+                "A discovery reply gave %s as a known bridge's address, but %s; "
+                "keeping its current address",
+                host,
+                "nothing answers there" if found is None else "another bridge does",
+            )
+            return False
+        return True
 
     async def _async_create(
         self, host: str, errors: dict[str, str] | None = None

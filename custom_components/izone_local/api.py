@@ -105,8 +105,18 @@ class _DiscoveryProtocol(asyncio.DatagramProtocol):
 
     def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
         bridge = parse_discovery_reply(data)
-        if bridge:
-            self.found[bridge.uid] = bridge
+        if bridge is None:
+            return
+        # A bridge answers from the address it reports. Anything else on the
+        # network could claim to be a known bridge at its own address.
+        if bridge.host != addr[0]:
+            _LOGGER.debug(
+                "Ignoring a discovery reply from %s that gives the address %s",
+                addr[0],
+                bridge.host,
+            )
+            return
+        self.found[bridge.uid] = bridge
 
 
 async def async_discover(

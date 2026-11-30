@@ -323,6 +323,9 @@ class ConfigFlow(FlowHandler):
     def _async_current_ids(self):
         return {entry.unique_id for entry in ConfigFlow.entries}
 
+    def _async_current_entries(self):
+        return list(ConfigFlow.entries)
+
     def _abort_if_unique_id_configured(self, updates=None):
         for entry in ConfigFlow.entries:
             if entry.unique_id == self.unique_id:

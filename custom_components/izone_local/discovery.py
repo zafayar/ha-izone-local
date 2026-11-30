@@ -3,8 +3,8 @@
 Bridges answer a UDP broadcast (see api.async_discover). A scan runs when
 Home Assistant has started and then every DISCOVERY_INTERVAL. Each v2 bridge
 found starts a discovery flow: a new one shows up under Discovered, and a
-known one whose address has changed gets the new address (the config flow
-updates its entry).
+known one whose address has changed gets the new address, once the bridge
+answers there (the config flow checks it, then updates its entry).
 """
 
 from __future__ import annotations

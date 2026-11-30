@@ -181,6 +181,20 @@ async def main():
     protocol = api._DiscoveryProtocol()
     protocol.datagram_received(b"not a bridge", ("10.0.0.1", 12107))
     check("discovery: other datagrams are ignored", protocol.found == {})
+    reply = b"ASPort_12107,Mac_000012345,IP_10.0.0.5,iZoneV2"
+    protocol.datagram_received(reply, ("10.0.0.66", 12107))
+    check(
+        "discovery: a reply giving an address it didn't come from is ignored",
+        protocol.found == {},
+        protocol.found,
+    )
+    protocol.datagram_received(reply, ("10.0.0.5", 12107))
+    check(
+        "discovery: a reply from the address it gives is kept",
+        list(protocol.found) == ["000012345"]
+        and protocol.found["000012345"].host == "10.0.0.5",
+        protocol.found,
+    )
 
     # The change-broadcast port can't be opened.
     real_bind = socket.socket.bind
