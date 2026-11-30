@@ -237,12 +237,9 @@ class IZoneSystemClimate(_TemperatureLimits, IZoneEntity, ClimateEntity):
         zone = self._control_zone
         if zone is None:
             return {(None, "Setpoint"): setpoint}
-        # SysSetpoint is ignored while a zone is in control.
-        changes: dict[PendingKey, Any] = {(zone, "Setpoint"): setpoint}
-        mode = self.coordinator.zone_view(zone).get("Mode")
-        if mode not in (c.ZONE_MODE_AUTO, c.ZONE_MODE_OVERRIDE):
-            changes[(zone, "Mode")] = c.ZONE_MODE_AUTO
-        return changes
+        # SysSetpoint is ignored while a zone is in control. (The coordinator
+        # switches the zone to Auto too, if it isn't.)
+        return {(zone, "Setpoint"): setpoint}
 
 
 class IZoneZoneClimate(_TemperatureLimits, IZoneZoneEntity, ClimateEntity):
@@ -366,10 +363,7 @@ class IZoneZoneClimate(_TemperatureLimits, IZoneZoneEntity, ClimateEntity):
             return
         # The bridge only keeps a setpoint on a zone in Auto, so setting a
         # temperature turns the zone on, and therefore the AC too.
-        setpoint = to_centi(self._clamped(temp))
-        changes: dict[PendingKey, Any] = {(self.index, "Setpoint"): setpoint}
-        if self.zone.get("Mode") not in (c.ZONE_MODE_AUTO, c.ZONE_MODE_OVERRIDE):
-            changes[(self.index, "Mode")] = c.ZONE_MODE_AUTO
+        changes = {(self.index, "Setpoint"): to_centi(self._clamped(temp))}
         await self._apply(changes | self._ac_on())
 
     def _other_zones_on(self) -> bool:

@@ -155,6 +155,8 @@ ZONE_TYPE_AUTO = 3
 # Zone modes a user has switched on. Constant zones are left out: the system
 # opens them itself whenever the unit runs, so they don't keep the unit on.
 ZONE_MODES_ON = (ZONE_MODE_OPEN, ZONE_MODE_AUTO, ZONE_MODE_OVERRIDE)
+# Zone modes that keep a setpoint (the bridge drops one sent in any other).
+ZONE_MODES_SETPOINT = (ZONE_MODE_AUTO, ZONE_MODE_OVERRIDE)
 
 
 # SensType for a zone with no temperature sensor (e.g. a bypass/constant zone).

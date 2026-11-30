@@ -291,6 +291,7 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
         """
         if not changes:
             return
+        changes = self._with_auto(changes)
         deadline = time.monotonic() + c.PENDING_TIMEOUT
         for key, value in changes.items():
             self._wants[key] = _Want(
@@ -363,6 +364,19 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
         if any_on:
             changes[(None, "SysOn")] = 1  # the controller turns the AC on
         return changes, whole
+
+    def _with_auto(self, changes: dict[PendingKey, Any]) -> dict[PendingKey, Any]:
+        """Add Auto for each zone given a setpoint while in another mode: the
+        bridge only keeps a setpoint on a zone in Auto (or Override)."""
+        added = {
+            (index, "Mode"): c.ZONE_MODE_AUTO
+            for index, name in changes
+            if index is not None
+            and name == "Setpoint"
+            and (index, "Mode") not in changes
+            and self.zone_view(index).get("Mode") not in c.ZONE_MODES_SETPOINT
+        }
+        return changes | added
 
     def system_view(self) -> dict[str, Any]:
         """The system datagram with the desired values applied."""
@@ -573,7 +587,7 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
         index, name = key
         zone = data.zones.get(index) if index is not None else None
         needs_sensor = name == "Setpoint" or (
-            name == "Mode" and want.value in (c.ZONE_MODE_AUTO, c.ZONE_MODE_OVERRIDE)
+            name == "Mode" and want.value in c.ZONE_MODES_SETPOINT
         )
         if zone is not None and needs_sensor and c.sensor_faulted(zone):
             if not want.waiting_for_sensor:
@@ -669,13 +683,11 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
     def _blocked(self, key: PendingKey, want: _Want) -> bool:
         index, name = key
         if name == "Setpoint" and index is not None:
-            # The bridge drops a setpoint unless the zone is already in Auto.
-            mode = self.data.zones.get(index, {}).get("Mode")
-            if mode in (c.ZONE_MODE_AUTO, c.ZONE_MODE_OVERRIDE):
-                return False
-            if (index, "Mode") not in self._wants:
-                self._wants[(index, "Mode")] = _Want(c.ZONE_MODE_AUTO, want.deadline)
-            return True
+            # The bridge drops a setpoint unless the zone is already in Auto
+            # (async_request asks for Auto with it).
+            return self.data.zones.get(index, {}).get("Mode") not in (
+                c.ZONE_MODES_SETPOINT
+            )
         if name == "SysOn":
             # Power changes go after zone closes (and, for on, the mode).
             return any(
