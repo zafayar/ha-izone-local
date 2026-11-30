@@ -169,13 +169,24 @@ def zone_name(zone: dict, index: int) -> str:
     return clean_name(zone.get("Name")) or f"Zone {index + 1}"
 
 
+def has_sensor(zone: dict) -> bool:
+    """Whether the zone has a temperature sensor (bypass and constant zones
+    often don't)."""
+    return zone.get("SensType") != SENS_TYPE_NONE
+
+
+def filter_due(system: dict) -> bool:
+    """The controller's filter-clean reminder is on."""
+    return str(system.get("Warnings", "")).lower() == "filter"
+
+
 def sensor_faulted(zone: dict) -> bool:
     """A zone whose sensor has dropped out (not one that has no sensor).
 
     The controller reports such a zone as closed, and resumes the mode and
     setpoint it remembers once the sensor is back.
     """
-    return bool(zone.get("SensorFault")) and zone.get("SensType") != SENS_TYPE_NONE
+    return bool(zone.get("SensorFault")) and has_sensor(zone)
 
 
 def zone_is_on(zone: dict) -> bool:

@@ -24,9 +24,9 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .api import from_centi
 from .const import (
     CTRL_ZONE_UNIT,
-    SENS_TYPE_NONE,
     SENS_TYPE_WIRELESS,
     firmware_label,
+    has_sensor,
     sensor_faulted,
     sleep_timer_left,
     zone_name,
@@ -151,12 +151,11 @@ async def async_setup_entry(
         IZoneFirmwareSensor(coordinator, module) for module in coordinator.firmware
     )
     for index, zone in coordinator.data.zones.items():
-        has_sensor = zone.get("SensType") != SENS_TYPE_NONE
         wireless = zone.get("SensType") == SENS_TYPE_WIRELESS
         entities.extend(
             IZoneZoneSensor(coordinator, index, desc)
             for desc in ZONE_SENSORS
-            if (has_sensor or not desc.needs_sensor)
+            if (has_sensor(zone) or not desc.needs_sensor)
             and (wireless or not desc.wireless_only)
         )
     async_add_entities(entities)

@@ -15,7 +15,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import SENS_TYPE_NONE
+from .const import filter_due, has_sensor
 from .coordinator import IZoneConfigEntry, IZoneCoordinator
 from .entity import IZoneEntity, IZoneZoneEntity
 
@@ -35,7 +35,7 @@ SYSTEM_BINARY = (
         key="filter_warning",
         translation_key="filter_warning",
         device_class=BinarySensorDeviceClass.PROBLEM,
-        value_fn=lambda d: str(d.get("Warnings", "")).lower() == "filter",
+        value_fn=filter_due,
     ),
     IZoneBinaryDescription(
         key="ac_error",
@@ -77,11 +77,10 @@ async def async_setup_entry(
     ]
     entities.append(IZoneBridgeProblem(coordinator))
     for index, zone in coordinator.data.zones.items():
-        has_sensor = zone.get("SensType") != SENS_TYPE_NONE
         entities.extend(
             IZoneZoneBinary(coordinator, index, desc)
             for desc in ZONE_BINARY
-            if has_sensor or not desc.needs_sensor
+            if has_sensor(zone) or not desc.needs_sensor
         )
     async_add_entities(entities)
 

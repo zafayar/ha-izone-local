@@ -112,7 +112,7 @@ class IZoneFavouriteScene(IZoneEntity, Scene):
             if index >= len(targets) or zone.get("Bypass"):
                 continue
             mode = targets[index].get("Mode")
-            name = clean_name(zone.get("Name")) or f"Zone {index + 1}"
+            name = c.zone_name(zone, index)
             if mode == c.ZONE_MODE_AUTO:
                 zones[name] = f"auto {from_centi(targets[index].get('Setpoint'))}"
             else:
@@ -196,7 +196,7 @@ class IZoneFavouriteScene(IZoneEntity, Scene):
             index, zones = self._zone_edit(current, zone, zone_mode, temperature)
             edits.append(
                 (
-                    clean_name(self.coordinator.data.zones[index].get("Name")) or zone,
+                    c.zone_name(self.coordinator.data.zones[index], index),
                     lambda: client.set_favourite_zones(self.index, zones),
                     lambda f: _stored_zone(f, index) == zones[index],
                 )
@@ -241,7 +241,7 @@ class IZoneFavouriteScene(IZoneEntity, Scene):
         command replaces every zone, so the others are sent as stored."""
         index = self._zone_index(zone)
         data = self.coordinator.data.zones[index]
-        name = clean_name(data.get("Name")) or zone
+        name = c.zone_name(data, index)
         if data.get("Bypass") or data.get("ZoneType") == c.ZONE_TYPE_CONSTANT:
             raise ServiceValidationError(
                 translation_domain=c.DOMAIN,

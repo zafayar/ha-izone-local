@@ -63,9 +63,7 @@ class IZoneLocalConfigFlow(ConfigFlow, domain=DOMAIN):
             bridges = []
         configured = self._async_current_ids()
         self._discovered = {
-            b.uid: b
-            for b in bridges
-            if b.uid not in configured and "iZoneV2" in b.capabilities
+            b.uid: b for b in bridges if b.uid not in configured and b.supports_v2
         }
         if not self._discovered:
             return await self.async_step_manual()

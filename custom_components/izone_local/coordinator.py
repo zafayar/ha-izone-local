@@ -192,7 +192,7 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
     def _update_filter_notification(self, system: dict[str, Any]) -> None:
         """Notify once per filter warning (a dismissed notification isn't
         raised again every poll), and clear it when the warning goes."""
-        due = str(system.get("Warnings", "")).lower() == "filter"
+        due = c.filter_due(system)
         if due and not self._filter_notified:
             months = system.get("FilterWarn")
             every = f" (its reminder is set to every {months} months)" if months else ""
