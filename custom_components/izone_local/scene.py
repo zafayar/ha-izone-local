@@ -16,7 +16,6 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import const as c
 from .api import (
-    FAVOURITE_COUNT,
     FAVOURITE_ZONE_SLOTS,
     IZoneError,
     clean_name,
@@ -57,19 +56,16 @@ async def async_setup_entry(
     entry: IZoneConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """One scene per named favourite. Favourites are read once here; reload
-    the integration after renaming or adding one in the iZone app."""
+    """One scene per named favourite. The coordinator re-reads them after
+    changes, so one edited in the iZone app shows here (and one named or
+    cleared there reloads the entry)."""
     coordinator = entry.runtime_data
-    scenes = []
-    for index in range(FAVOURITE_COUNT):
-        try:
-            favourite = await coordinator.client.get_favourite(index)
-        except IZoneError as err:
-            _LOGGER.debug("Can't read favourite %d: %s", index + 1, err)
-            continue
-        if clean_name(favourite.get("Name")):
-            scenes.append(IZoneFavouriteScene(coordinator, index, favourite))
-    async_add_entities(scenes)
+    await coordinator.async_read_favourites()
+    async_add_entities(
+        IZoneFavouriteScene(coordinator, index)
+        for index, favourite in sorted(coordinator.favourites.items())
+        if clean_name(favourite.get("Name"))
+    )
 
     if not REGISTER_ON_LOAD:  # Home Assistant before 2025.10
         entity_platform.async_get_current_platform().async_register_entity_service(
@@ -91,17 +87,24 @@ class IZoneFavouriteScene(IZoneEntity, Scene):
     zone, as for any other change.
     """
 
-    def __init__(
-        self, coordinator: IZoneCoordinator, index: int, favourite: dict[str, Any]
-    ) -> None:
+    def __init__(self, coordinator: IZoneCoordinator, index: int) -> None:
         super().__init__(coordinator, f"favourite{index}")
         self.index = index
-        self._favourite = favourite
-        self._attr_name = clean_name(favourite.get("Name"))
+        self._attr_name = clean_name(self._favourite.get("Name"))
         # Unused slots keep a default name; add them, but switched off.
         self._attr_entity_registry_enabled_default = not DEFAULT_NAME.fullmatch(
             self._attr_name
         )
+
+    @property
+    def _favourite(self) -> dict[str, Any]:
+        """The favourite as last read from the controller."""
+        return self.coordinator.favourites.get(self.index, {})
+
+    @property
+    def name(self) -> str | None:
+        """Follows a rename in the iZone app."""
+        return clean_name(self._favourite.get("Name")) or self._attr_name
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -128,7 +131,9 @@ class IZoneFavouriteScene(IZoneEntity, Scene):
         client = self.coordinator.client
         try:
             # Read it fresh, in case it was changed in the iZone app.
-            self._favourite = await client.get_favourite(self.index)
+            self.coordinator.favourites[self.index] = await client.get_favourite(
+                self.index
+            )
         except IZoneError as err:
             raise HomeAssistantError(
                 translation_domain=c.DOMAIN,
@@ -140,7 +145,7 @@ class IZoneFavouriteScene(IZoneEntity, Scene):
             _LOGGER.info(
                 "%s needs a zone whose sensor is out, which the controller "
                 "refuses; applying it zone by zone",
-                self._attr_name,
+                self.name,
             )
         prelude = (lambda: client.run_favourite(self.index)) if whole else None
         # The controller can take a minute to finish a favourite, so don't
@@ -305,9 +310,7 @@ class IZoneFavouriteScene(IZoneEntity, Scene):
                 try:
                     await send()
                 except IZoneError as err:
-                    _LOGGER.debug(
-                        "%s: %s (checking the read-back)", self._attr_name, err
-                    )
+                    _LOGGER.debug("%s: %s (checking the read-back)", self.name, err)
                     last_error = err
                 await asyncio.sleep(c.FAVOURITE_EDIT_GAP)
             try:
@@ -315,7 +318,7 @@ class IZoneFavouriteScene(IZoneEntity, Scene):
             except IZoneError as err:
                 last_error = err
                 continue
-            self._favourite = current
+            self.coordinator.favourites[self.index] = current
             pending = [edit for edit in pending if not edit[2](current)]
         self.async_write_ha_state()
         if pending:
@@ -323,9 +326,9 @@ class IZoneFavouriteScene(IZoneEntity, Scene):
                 translation_domain=c.DOMAIN,
                 translation_key="favourite_not_kept",
                 translation_placeholders={
-                    "favourite": self._attr_name or "",
+                    "favourite": self.name or "",
                     "changes": ", ".join(what for what, _send, _kept in pending),
                     "error": str(last_error) if last_error else "none",
                 },
             )
-        _LOGGER.info("Favourite %s updated: %s", self._attr_name, [e[0] for e in edits])
+        _LOGGER.info("Favourite %s updated: %s", self.name, [e[0] for e in edits])

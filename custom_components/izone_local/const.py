@@ -35,6 +35,13 @@ FAVOURITE_SETTLE = 60
 # of sending what the read-back doesn't show yet.
 FAVOURITE_EDIT_GAP = 2.0
 FAVOURITE_EDIT_ATTEMPTS = 3
+# The favourites are re-read after the bridge broadcasts a change, so one
+# edited in the iZone app shows here. The bridge broadcasts
+# iZoneChanged_System, _Zones and _Schedules together after any change
+# (measured: a zone's airflow too), 5-14 s after it; so the read waits for a
+# burst to settle, and runs at most every FAVOURITE_REFRESH_MIN (9 requests).
+FAVOURITE_REFRESH_DELAY = 20
+FAVOURITE_REFRESH_MIN = 300
 
 # Health: the "bridge problem" sensor turns on after this many failures (a
 # change that couldn't be applied, or a failed read) within the window.

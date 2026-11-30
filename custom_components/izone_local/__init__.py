@@ -49,7 +49,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: IZoneConfigEntry) -> boo
     # if the bridge's broadcasts reach Home Assistant; polling covers the rest.
     def changed(message: str) -> None:
         _LOGGER.debug("Bridge broadcast %s", message)
-        coordinator.notify_changed()
+        coordinator.notify_changed(message)
 
     bridge_ip = entry.data[CONF_HOST].split(":")[0]
     if transport := await async_listen_for_changes(bridge_ip, changed):

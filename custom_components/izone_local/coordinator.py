@@ -18,9 +18,11 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from . import const as c
 from .api import (
+    FAVOURITE_COUNT,
     IZoneClient,
     IZoneCommandError,
     IZoneError,
+    clean_name,
     describe_firmware_changes,
     from_centi,
 )
@@ -126,6 +128,11 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
         self._firmware_due = 0.0
         self.ac_device_id: str | None = None  # set once the device exists
         self._filter_notified = False  # raised for the current filter warning
+        # The favourites saved on the controller, by slot (0-8): read at
+        # setup, then again after the bridge broadcasts a change.
+        self.favourites: dict[int, dict[str, Any]] = {}
+        self._favourites_read: float | None = None  # when, monotonic
+        self._favourites_handle: asyncio.TimerHandle | None = None
 
     @property
     def hub_firmware(self) -> str | None:
@@ -447,16 +454,61 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
             for key, want in self._wants.items()
         ]
 
-    def notify_changed(self) -> None:
+    def notify_changed(self, message: str = "") -> None:
         """The bridge broadcast that something changed: read it soon.
 
         Ignored while the reconcile loop runs, since it's reading anyway. The
         refresh is debounced, so a burst of broadcasts costs one read.
         """
+        if message.endswith("_Schedules"):
+            self._schedule_favourites()
         if self._loop_task is not None and not self._loop_task.done():
             return
         self.config_entry.async_create_background_task(
             self.hass, self.async_request_refresh(), f"{c.DOMAIN} notified {self.uid}"
+        )
+
+    # Favourites ----------------------------------------------------------
+
+    async def async_read_favourites(self) -> None:
+        """Read every favourite. A slot that can't be read keeps what was
+        read before; one named or cleared since reloads the entry, since
+        there's a scene per named favourite."""
+        named = self._named_favourites() if self._favourites_read else None
+        for index in range(FAVOURITE_COUNT):
+            try:
+                self.favourites[index] = await self.client.get_favourite(index)
+            except IZoneError as err:
+                _LOGGER.debug("Can't read favourite %d: %s", index + 1, err)
+        self._favourites_read = time.monotonic()
+        if named is not None and self._named_favourites() != named:
+            _LOGGER.info("A favourite was named or cleared; reloading")
+            self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
+        self.async_update_listeners()
+
+    def _named_favourites(self) -> set[int]:
+        return {i for i, f in self.favourites.items() if clean_name(f.get("Name"))}
+
+    def _schedule_favourites(self) -> None:
+        """Re-read the favourites once a burst of broadcasts has settled, and
+        not within FAVOURITE_REFRESH_MIN of the last read."""
+        if self._favourites_handle is not None:
+            return  # already due
+        now = time.monotonic()
+        last = self._favourites_read or now - c.FAVOURITE_REFRESH_MIN
+        delay = max(c.FAVOURITE_REFRESH_DELAY, last + c.FAVOURITE_REFRESH_MIN - now)
+        self._favourites_handle = asyncio.get_running_loop().call_later(
+            delay, self._start_favourites_read
+        )
+
+    def _start_favourites_read(self) -> None:
+        self._favourites_handle = None
+        if self._loop_task is not None and not self._loop_task.done():
+            # Changes are being applied; don't hold up their commands.
+            self._schedule_favourites()
+            return
+        self.config_entry.async_create_background_task(
+            self.hass, self.async_read_favourites(), f"{c.DOMAIN} favourites {self.uid}"
         )
 
     # The reconcile loop --------------------------------------------------
@@ -625,8 +677,11 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
             )
 
     async def async_shutdown(self) -> None:
-        """The entry is unloading: stop the timer too."""
+        """The entry is unloading: stop the timers too."""
         self._cancel_clear()
+        if self._favourites_handle is not None:
+            self._favourites_handle.cancel()
+            self._favourites_handle = None
         await super().async_shutdown()
 
     def _cancel_clear(self) -> None:

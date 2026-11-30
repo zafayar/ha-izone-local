@@ -10,6 +10,7 @@ sys.path.insert(0, str(_ROOT / "custom_components"))
 import asyncio
 import json
 import sys
+from types import SimpleNamespace
 
 import aiohttp
 import ha_stubs  # noqa: F401
@@ -18,12 +19,15 @@ from ha_stubs import ConfigEntry
 from izone_local import api, scene
 from izone_local import const as c
 from izone_local.api import IZoneClient
+from izone_local.api import clean_name as clean
 from izone_local.coordinator import IZoneCoordinator
 
 api.COMMAND_GAP = 0.05
 c.CONFIRM_INTERVAL = 0.03
 c.RESEND_AFTER = 0.4
 c.FAVOURITE_SETTLE = 0.6
+c.FAVOURITE_REFRESH_DELAY = 0.1
+c.FAVOURITE_REFRESH_MIN = 0.6
 
 SYS = {
     "SysOn": 0,
@@ -108,6 +112,8 @@ async def req(r):
             text=json.dumps({"AirStreamDeviceUId": "1", "SystemV2": SYS})
         )
     if b["Type"] == 3:
+        if b["No"] in B.get("fav_down", ()):
+            return web.Response(status=500)
         return web.Response(text=json.dumps({"SchedulesV2": FAVS[b["No"]]}))
     zone = Z[b["No"]]
     if b["No"] in B["fault"]:
@@ -247,6 +253,82 @@ async def main():
             "faulted zone waits for its sensor",
             co._wants.get((1, "Mode")) and co._wants[(1, "Mode")].waiting_for_sensor,
             co._wants,
+        )
+        co._wants.clear()
+        B["fault"] = set()
+
+        # Edited in the iZone app: re-read after the bridge's broadcasts.
+        reloads = []
+        co.hass = SimpleNamespace(
+            config_entries=SimpleNamespace(async_schedule_reload=reloads.append)
+        )
+        loop = asyncio.get_running_loop()
+        ready = names["Get Ready"]
+        await asyncio.sleep(c.FAVOURITE_REFRESH_MIN)  # past the rate limit
+        FAVS[1] = fav("Wake Up", 1, 3, [(1, 2300), (3, 2100), (2, 2300), (2, 2300)])
+        co.notify_changed("iZoneChanged_System")
+        check("a System broadcast alone: no favourites read", not co._favourites_handle)
+        read_at = co._favourites_read
+        co.notify_changed("iZoneChanged_Schedules")
+        first = co._favourites_handle
+        co.notify_changed("iZoneChanged_Schedules")
+        check(
+            "a Schedules broadcast schedules one read, after a pause",
+            first is not None
+            and co._favourites_handle is first
+            and first.when() - loop.time() > c.FAVOURITE_REFRESH_DELAY / 2,
+        )
+        for _ in range(100):
+            if co._favourites_read != read_at:
+                break
+            await asyncio.sleep(0.02)
+        check(
+            "renamed and edited in the app: the scene follows, no reload",
+            ready.name == "Wake Up"
+            and ready.extra_state_attributes["mode"] == "cool"
+            and ready.extra_state_attributes["zones"]["Master"] == "auto 21.0"
+            and reloads == [],
+            (ready.name, ready.extra_state_attributes, reloads),
+        )
+        co.notify_changed("iZoneChanged_Schedules")
+        check(
+            "read again no sooner than FAVOURITE_REFRESH_MIN after the last",
+            co._favourites_handle.when() - loop.time() > c.FAVOURITE_REFRESH_MIN - 0.2,
+        )
+        co._favourites_handle.cancel()
+        co._favourites_handle = None
+
+        # While changes are being applied, the read waits.
+        co._loop_task = loop.create_future()
+        read_at = co._favourites_read
+        co._start_favourites_read()
+        check(
+            "changes being applied: the read is put off",
+            co._favourites_handle is not None and co._favourites_read == read_at,
+        )
+        co._loop_task.cancel()
+        co._loop_task = None
+
+        # Unloading stops the pending read.
+        handle = co._favourites_handle
+        await co.async_shutdown()
+        check(
+            "unload: the pending favourites read is cancelled",
+            handle.cancelled() and co._favourites_handle is None,
+        )
+
+        # A slot that can't be read keeps what was read; a newly named one
+        # reloads the entry (a scene per named favourite).
+        api.CONNECT_RETRY_DELAYS, retry = (), api.CONNECT_RETRY_DELAYS
+        B["fav_down"] = {0}
+        FAVS[2] = fav("Night", 2, 1, [(2, 2300)] * 4)
+        await co.async_read_favourites()
+        api.CONNECT_RETRY_DELAYS = retry
+        B["fav_down"] = set()
+        check(
+            "unreadable slot: kept; newly named slot: the entry reloads",
+            clean(co.favourites[0]["Name"]) == "Favourite 1" and reloads == ["entry1"],
+            (co.favourites[0], reloads),
         )
     await runner.cleanup()
     print("\nALL PASSED" if not fails else f"\nFAILED: {fails}")
