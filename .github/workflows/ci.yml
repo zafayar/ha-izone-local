@@ -4,6 +4,11 @@ on:
   push:
     branches: [main, master]
   pull_request:
+  # Nightly, so a change in Home Assistant's or HACS's checks shows up
+  # before the next release does.
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
 
 # Actions are pinned to commit hashes (a tag or branch can be moved);
 # the comment names the version, and Dependabot proposes updates. The
