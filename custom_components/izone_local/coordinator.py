@@ -599,7 +599,7 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
         index, _ = key
         if index is None:
             return "AC"
-        return self.data.zones.get(index, {}).get("Name") or f"Zone {index + 1}"
+        return c.zone_name(self.data.zones.get(index, {}), index)
 
     def _fail(self, key: PendingKey, reason: str) -> None:
         want = self._wants.pop(key)

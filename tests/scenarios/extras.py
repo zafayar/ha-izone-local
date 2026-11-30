@@ -165,6 +165,12 @@ async def main():
             info["name"] == "Living" and info["suggested_area"] == "Living",
             info,
         )
+        check(
+            "log messages name the zone without padding",
+            co._describe((living.index, "Mode")) == "Living"
+            and co._describe((9, "Mode")) == "Zone 10",
+            co._describe((living.index, "Mode")),
+        )
         SYS["SleepTimer"], SYS["SleepTimerM"] = 720, 95
         await co.async_refresh()
         check(
