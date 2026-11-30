@@ -154,3 +154,36 @@ run after each one. Nothing is pushed without the owner's go-ahead.
    promptly.
 5. Update the README where behaviour changes (items 1, 12 and 13), then
    release once the owner says so.
+
+---
+
+## Home Assistant deprecations to fix, 30 November 2026
+
+Found in the Home Assistant system log (HA 2026.11) and in HA core's dev
+branch. The integration supports HA 2025.2 and later (`hacs.json`), so each
+fix has to keep older versions working: use feature detection (as
+`REGISTER_ON_LOAD` does in `services.py`), or raise the minimum version.
+Where it says "unconfirmed", check HA's source before changing the code.
+
+| Removed in | What we use | Where | Replacement | Evidence |
+| --- | --- | --- | --- | --- |
+| 2027.8.0 | `registry.async_get_device(identifiers=...)` | `__init__.py`, `_link_zone_devices` | `async_get_device_by_identifier(identifier, config_entry_id)` or `async_get_devices(identifiers=...)` | in the log; signatures unconfirmed |
+| 2027.8.0 | `async_update_device(..., remove_config_entry_id=...)` | `__init__.py`, `_remove_stale_devices` | `async_remove_device(device_id)` | in HA's source (only runs when a device is stale, so not yet logged) |
+| 2027.11 | `current_temperature`, `target_temperature`, `_attr_temperature_unit` | `climate.py`, both climates | `native_current_temperature`, `native_target_temperature`, `_attr_native_temperature_unit` (added in HA 2026.11) | in the log |
+| 2027.12.0 | dict-style access to `DeviceInfo` (`**`, `.get`, `dict(...)`) | `__init__.py`: `**ac_device_info(coordinator)` | attributes, or `as_dict()` | in HA's source; whether `**` is reported is unconfirmed |
+| no date | `async_update_reload_and_abort` on an entry that has an update listener | `config_flow.py`, reconfigure | let the update listener do the reload | in HA's source; replacement unconfirmed |
+
+Notes:
+
+- The `native_*` plan: rename the properties in both climates; on HA before
+  2026.11 (`ClimateEntity` without `native_current_temperature`) a small
+  mixin adds the old names as aliases. HA then converts the values to the
+  user's unit. Still to confirm: whether `async_set_temperature` gets the
+  temperature in the native unit.
+- The planned `FirmwareWatch` (architecture candidate 2c) should look the AC
+  device up with the new registry API, not `async_get_device`.
+- Checked and not affected: `DataUpdateCoordinator` and `UpdateFailed`,
+  `persistent_notification`, `async_at_started`, `discovery_flow`, the
+  no-argument `OptionsFlow`, `runtime_data`, `async_create_background_task`.
+  Not checked: `ToggleEntity` (`is_on`, `async_turn_on/off`) and the entity
+  service registration helpers.
