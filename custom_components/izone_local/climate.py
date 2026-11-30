@@ -175,9 +175,7 @@ class IZoneSystemClimate(_TemperatureLimits, IZoneEntity, ClimateEntity):
             "control_zone": self._control_zone,
             # Minutes left (SleepTimer only echoes the last value set).
             "sleep_timer": c.sleep_timer_left(self.system),
-            "status": self.status,
-            "pending": self.pending,
-        }
+        } | self._status_attributes()
 
     def _matches(self, key: PendingKey) -> bool:
         index, name = key
@@ -303,9 +301,7 @@ class IZoneZoneClimate(_TemperatureLimits, IZoneZoneEntity, ClimateEntity):
             "min_airflow": self.zone.get("MinAir"),
             "override": self.zone.get("Mode") == c.ZONE_MODE_OVERRIDE,
             "constant": bool(self.zone.get("ConstA")),
-            "status": self.status,
-            "pending": self.pending,
-        }
+        } | self._status_attributes()
 
     def _matches(self, key: PendingKey) -> bool:
         # A change to the AC's power flips every zone's state too.

@@ -49,9 +49,7 @@ class IZoneSleepTimer(IZoneEntity, SelectEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         return {
             "minutes_left": sleep_timer_left(self.system),
-            "status": self.status,
-            "pending": self.pending,
-        }
+        } | self._status_attributes()
 
     def _matches(self, key: PendingKey) -> bool:
         return key == SLEEP_TIMER_KEY

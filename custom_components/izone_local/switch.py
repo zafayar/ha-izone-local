@@ -38,7 +38,7 @@ class IZoneISaveSwitch(IZoneEntity, SwitchEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        return {"status": self.status, "pending": self.pending}
+        return self._status_attributes()
 
     def _matches(self, key: PendingKey) -> bool:
         return key == (None, "iSaveOn")

@@ -22,6 +22,10 @@ from .const import (
 from .coordinator import IZoneCoordinator, PendingKey
 
 
+def _is_pending(status: str) -> bool:
+    return status not in (STATUS_READY, STATUS_FAILED)
+
+
 class IZoneEntity(CoordinatorEntity[IZoneCoordinator]):
     """An entity attached to the bridge's AC system device."""
 
@@ -56,7 +60,13 @@ class IZoneEntity(CoordinatorEntity[IZoneCoordinator]):
     @property
     def pending(self) -> bool:
         """Whether this entity shows a change the bridge hasn't confirmed."""
-        return self.status not in (STATUS_READY, STATUS_FAILED)
+        return _is_pending(self.status)
+
+    def _status_attributes(self) -> dict[str, Any]:
+        """The status and pending attributes, for entities that make changes
+        (the status worked out once for both)."""
+        status = self.status
+        return {"status": status, "pending": _is_pending(status)}
 
     @property
     def icon(self) -> str | None:
