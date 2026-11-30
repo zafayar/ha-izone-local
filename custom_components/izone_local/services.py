@@ -11,9 +11,25 @@ from . import const as c
 
 SERVICE_UPDATE_FAVOURITE = "update_favourite"
 
-MODE_NAMES = {1: "cool", 2: "heat", 3: "vent", 4: "dry", 5: "auto"}
-FAN_NAMES = {1: "low", 2: "medium", 3: "high", 4: "auto", 5: "top"}
-ZONE_MODE_NAMES = {1: "open", 2: "close", 3: "auto"}
+MODE_NAMES = {
+    c.MODE_COOL: "cool",
+    c.MODE_HEAT: "heat",
+    c.MODE_VENT: "vent",
+    c.MODE_DRY: "dry",
+    c.MODE_AUTO: "auto",
+}
+FAN_NAMES = {
+    c.FAN_LOW: "low",
+    c.FAN_MED: "medium",
+    c.FAN_HIGH: "high",
+    c.FAN_AUTO: "auto",
+    c.FAN_TOP: "top",
+}
+ZONE_MODE_NAMES = {
+    c.ZONE_MODE_OPEN: "open",
+    c.ZONE_MODE_CLOSE: "close",
+    c.ZONE_MODE_AUTO: "auto",
+}
 
 # "unchanged" (0) is how a favourite leaves the AC's mode or fan alone, as
 # favourites made in the app usually do.
