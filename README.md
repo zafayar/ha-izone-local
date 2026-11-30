@@ -557,8 +557,9 @@ python -m unittest discover -s tests -v
 Each scenario in `tests/scenarios/` can also be run on its own and prints a
 line per check. `tests/live/` has scripts that drive a real bridge and then
 restore it (see its README). CI (`.github/workflows/ci.yml`) runs the tests
-with coverage (it fails below 95%), ruff (settings in `pyproject.toml`; run
-`ruff check custom_components tests`), Home Assistant's hassfest validation
+with coverage (every line and branch; it fails below 100%), ruff (settings in
+`pyproject.toml`; run `ruff check` and `ruff format --check` on
+`custom_components tests`), Home Assistant's hassfest validation
 and the HACS validation.
 
 How the integration measures up to Home Assistant's

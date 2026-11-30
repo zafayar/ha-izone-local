@@ -63,8 +63,8 @@ rules:
   test-coverage:
     status: done
     comment: >-
-      Every module over 95% (branch coverage), measured in CI, which fails
-      below 95% in total.
+      Every line and branch of every module (100%), measured in CI, which
+      fails below 100%.
 
   # Gold
   devices: done

@@ -165,6 +165,17 @@ async def main():
         )
         B["no_network"] = False
 
+        # A bridge that reports no ID: the address stands in for it.
+        ConfigFlow.entries = []
+        B["uid"] = ""
+        result = await step(new_flow().async_step_manual({"host": host}))
+        B["uid"] = "000012345"
+        check(
+            "no bridge ID: the address is the unique ID",
+            result["type"] == "create_entry" and result["data"]["uid"] == host,
+            result,
+        )
+
         # Integration discovery (discovery.py), new bridge: confirm, then create.
         flow = new_flow("integration_discovery")
         result = await step(

@@ -20,9 +20,15 @@ import aiohttp
 import ha_stubs
 from aiohttp import web
 from ha_stubs import ConfigEntry, HomeAssistantError, HVACMode, ServiceValidationError
-from izone_local import api, binary_sensor, climate, scene, switch
+from izone_local import api, binary_sensor, climate, number, scene, select, switch
 from izone_local import const as c
-from izone_local.api import IZoneClient, IZoneConnectionError, parse_discovery_reply
+from izone_local import coordinator as coordinator_module
+from izone_local.api import (
+    IZoneClient,
+    IZoneConnectionError,
+    IZoneError,
+    parse_discovery_reply,
+)
 from izone_local.coordinator import IZoneCoordinator
 
 sys.modules["homeassistant.components.diagnostics"] = types.SimpleNamespace(
@@ -463,6 +469,157 @@ async def main():
             Z[0],
         )
         B["reject"] = set()
+
+        # While a change waits on the bridge, only the entities that show the
+        # field are pending.
+        nums, sels = [], []
+        await number.async_setup_entry(None, entry, nums.extend)
+        await select.async_setup_entry(None, entry, sels.extend)
+        SYS["CtrlZone"] = 0
+        await co.async_refresh()
+        B["ignore"] = {"ZoneSetpoint"}
+        c.PENDING_TIMEOUT, c.RESEND_AFTER = 0.3, 5
+        waiting = asyncio.create_task(
+            raises(co.async_request({(0, "Setpoint"): 2050}), IZoneError)
+        )
+        await asyncio.sleep(0.05)
+        pending = {
+            name: entity.pending
+            for name, entity in (
+                ("AC", ac),
+                ("Living", living),
+                ("iSave", isave),
+                ("sleep timer", sels[0]),
+                ("airflow", nums[0]),
+                ("binary sensor", bins[0]),
+            )
+        }
+        await waiting
+        c.PENDING_TIMEOUT, c.RESEND_AFTER = 30, 0.3
+        B["ignore"] = set()
+        check(
+            "pending: only the entities showing the field (the control zone's setpoint)",
+            pending
+            == {
+                "AC": True,
+                "Living": True,
+                "iSave": False,
+                "sleep timer": False,
+                "airflow": False,
+                "binary sensor": False,
+            },
+            pending,
+        )
+
+        # Values the bridge already has aren't sent again.
+        cmds.clear()
+        await ac.async_set_temperature(temperature=22.5)
+        check(
+            "AC: control zone already on auto: only its setpoint is sent",
+            cmds == [{"ZoneSetpoint": {"Index": 0, "Setpoint": 2250}}],
+            cmds,
+        )
+        await ac.async_turn_off()
+        cmds.clear()
+        await ac.async_set_temperature(hvac_mode=HVACMode.COOL)
+        check(
+            "AC: turned on in the mode it already has, no temperature: only power",
+            cmds == [{"SysOn": 1}],
+            cmds,
+        )
+        check(
+            "zone: temperature from its sensor",
+            living.current_temperature == 19.5,
+            living.current_temperature,
+        )
+        Z[1]["Mode"] = c.ZONE_MODE_CLOSE
+        await co.async_refresh()
+        cmds.clear()
+        await hall.async_turn_off()
+        check("zone already closed, others on: nothing sent", cmds == [], cmds)
+        Z[0]["MinAir"] = 20
+        await co.async_refresh()
+        cmds.clear()
+        await nums[0].async_set_native_value(20)
+        check("airflow already at that value: nothing sent", cmds == [], cmds)
+
+        # Favourites: zones the controller runs itself, and none turned on.
+        co.data.zones[1]["ZoneType"] = c.ZONE_TYPE_CONSTANT
+        changes, _ = co.favourite_changes(FAV)
+        co.data.zones[1]["ZoneType"] = 1
+        check(
+            "favourite: a constant zone is left to the controller",
+            (1, "Mode") not in changes,
+            changes,
+        )
+        closed = [{"Mode": c.ZONE_MODE_CLOSE, "Setpoint": 2300}] * 14
+        changes, _ = co.favourite_changes({"Mode": 0, "Fan": 0, "Zones": closed})
+        check(
+            "favourite that turns no zone on: the AC's power is left alone",
+            (None, "SysOn") not in changes,
+            changes,
+        )
+
+        # One request failing doesn't fail another running alongside it.
+        B["reject"] = {"SysFan"}
+        failed, other = await asyncio.gather(
+            raises(co.async_request({(None, "SysFan"): 1}), IZoneError),
+            raises(co.async_request({(None, "iSaveOn"): 1}), IZoneError),
+        )
+        B["reject"] = set()
+        check(
+            "a failure fails only the request that asked for it",
+            failed and "rejected" in failed and other is None and SYS["iSaveOn"] == 1,
+            (failed, other),
+        )
+        # A command that fails after its change was dropped (replaced by a
+        # newer one, say) isn't reported.
+        await asyncio.sleep(c.FAILED_SHOW + 0.05)  # the failure above has cleared
+        B["reject"] = {"SysFan"}
+        before = len(co._failures)
+        await co._send(
+            (None, "SysFan"),
+            coordinator_module._Want(3, asyncio.get_running_loop().time() + 5),
+        )
+        B["reject"] = set()
+        check(
+            "a failure for a dropped change isn't reported",
+            len(co._failures) == before and (None, "SysFan") not in co._failed,
+        )
+
+        # Home Assistant 2025.10+ registers the favourite action when the
+        # integration loads, not per platform.
+        register_on_load = scene.REGISTER_ON_LOAD
+        ha_stubs.platform.services.clear()
+        scene.REGISTER_ON_LOAD = True
+        await scene.async_setup_entry(None, entry, [].extend)
+        scene.REGISTER_ON_LOAD = register_on_load
+        check(
+            "2025.10+: the scene platform doesn't register the action itself",
+            not ha_stubs.platform.services,
+            ha_stubs.platform.services,
+        )
+
+        # Problem sensors: the AC's filter warning and a zone's sensor fault.
+        SYS["Warnings"], Z[0]["SensorFault"] = "Filter", 1
+        await co.async_refresh()
+        on = {
+            e.entity_description.key: e.is_on
+            for e in bins
+            if isinstance(
+                e, (binary_sensor.IZoneSystemBinary, binary_sensor.IZoneZoneBinary)
+            )
+            and getattr(e, "index", 0) == 0
+        }
+        SYS["Warnings"], Z[0]["SensorFault"] = "", 0
+        await co.async_refresh()
+        check(
+            "problem sensors: filter warning and zone sensor fault on",
+            on.get("filter_warning") is True
+            and on.get("sensor_fault") is True
+            and on.get("ac_error") is False,
+            on,
+        )
 
         diag = await diagnostics.async_get_config_entry_diagnostics(None, entry)
         check(

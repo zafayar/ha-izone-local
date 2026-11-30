@@ -87,6 +87,7 @@ class Registry:
 
 REGISTRY = Registry()
 RELOADS, LISTENERS, ENTRY, SYSTEM_READS, UNLOADED, BROADCAST = [], [], [], [], [], []
+NOTIFIED_OFF, UNLOAD_COUNTS = [], []
 dr = sys.modules["homeassistant.helpers.device_registry"]
 dr.async_get = lambda hass: REGISTRY
 dr.DeviceRegistry = Registry
@@ -155,9 +156,18 @@ async def req(r):
     return web.Response(text=json.dumps({"ZonesV2": Z[b["No"]]}))
 
 
-async def setup(session, host):
-    """Run the integration's async_setup_entry the way Home Assistant would."""
+async def setup(session, host, no_broadcasts=False):
+    """Run the integration's async_setup_entry the way Home Assistant would.
+
+    With no_broadcasts, the broadcast port can't be opened (polling only)."""
     integration = importlib.import_module("izone_local")
+    listen = integration.async_listen_for_changes
+    if no_broadcasts:
+
+        async def no_port(*args):
+            return None
+
+        integration.async_listen_for_changes = no_port
     from izone_local.coordinator import IZoneCoordinator
 
     IZoneCoordinator.async_config_entry_first_refresh = IZoneCoordinator.async_refresh
@@ -195,6 +205,11 @@ async def setup(session, host):
     )
     await integration.async_setup(hass, {})
     ok = await integration.async_setup_entry(hass, entry)
+    integration.async_listen_for_changes = listen
+    UNLOAD_COUNTS.append(len(unloads))  # the broadcast socket is one of them
+    if no_broadcasts:
+        await integration.async_unload_entry(hass, entry)
+        return ok
 
     # The bridge broadcasts a change (if the port could be opened here).
     reads = len(SYSTEM_READS)
@@ -210,6 +225,10 @@ async def setup(session, host):
         # Options changed: notifications turned off.
         entry.options = {"notifications": False}
         ha_stubs.notifications["izone_local_000012345_filter"] = ("Filter", "")
+        await entry.update_listeners[0](hass, entry)
+        NOTIFIED_OFF.append(dict(ha_stubs.notifications))
+        # Turned back on: just a reload.
+        entry.options = {"notifications": True}
         await entry.update_listeners[0](hass, entry)
     LISTENERS.append(len(entry.update_listeners))
     for close in unloads:
@@ -268,9 +287,10 @@ async def main():
             ac.sw_version,
         )
         check(
-            "options listener: turning notifications off clears them and reloads",
-            LISTENERS == [1] and RELOADS == ["entry1"] and not ha_stubs.notifications,
-            (LISTENERS, RELOADS, ha_stubs.notifications),
+            "options listener: turning notifications off clears them and reloads; "
+            "turning them on again just reloads",
+            LISTENERS == [1] and RELOADS == ["entry1"] * 2 and NOTIFIED_OFF == [{}],
+            (LISTENERS, RELOADS, NOTIFIED_OFF),
         )
         import izone_local
 
@@ -293,6 +313,12 @@ async def main():
             and len(REGISTRY.devices) == count
             and all(z.via_device_id == ac.id for z in zones),
             len(REGISTRY.devices),
+        )
+        check(
+            "the broadcast port can't be opened: set up anyway, polling only",
+            await setup(s, host, no_broadcasts=True) is True
+            and UNLOAD_COUNTS[-1] == UNLOAD_COUNTS[0] - 1,
+            UNLOAD_COUNTS,
         )
     await runner.cleanup()
     print("\nALL PASSED" if not fails else f"\nFAILED: {fails}")
