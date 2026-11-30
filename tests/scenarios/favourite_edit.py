@@ -86,6 +86,9 @@ def check(name, cond, detail=""):
         fails.append(name)
 
 
+READS = []  # favourite slots read
+
+
 async def req(r):
     b = (await r.json())["iZoneV2Request"]
     if b["Type"] == 1:
@@ -93,6 +96,7 @@ async def req(r):
             text=json.dumps({"AirStreamDeviceUId": "1", "SystemV2": SYS})
         )
     if b["Type"] == 3:
+        READS.append(b["No"])
         named = b["No"] == 0
         return web.Response(
             text=json.dumps(
@@ -285,8 +289,13 @@ async def main():
             ("nothing at all", evening.async_update_favourite(), "Nothing to change"),
         ):
             cmds.clear()
+            READS.clear()
             result = await refused(coro, words)
-            check(f"refused: {what}", result is True and not cmds, (result, cmds))
+            check(
+                f"refused, before reading the bridge: {what}",
+                result is True and not cmds and not READS,
+                (result, cmds, READS),
+            )
 
     # Home Assistant 2025.10+: registered once when the integration loads.
     registered = []

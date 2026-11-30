@@ -185,6 +185,9 @@ class IZoneFavouriteScene(IZoneEntity, Scene):
             raise ServiceValidationError(
                 translation_domain=c.DOMAIN, translation_key="nothing_to_change"
             )
+        # Checked before anything is read from the bridge.
+        target = self._zone_target(zone, zone_mode) if zone is not None else None
+        fan_value = self._fan_value(fan) if fan is not None else None
 
         client = self.coordinator.client
         try:
@@ -197,8 +200,9 @@ class IZoneFavouriteScene(IZoneEntity, Scene):
             ) from err
 
         edits: list[_Edit] = []
-        if zone is not None:
-            index, zones = self._zone_edit(current, zone, zone_mode, temperature)
+        if target is not None:
+            index, new_mode = target
+            zones = self._zone_edit(current, index, new_mode, temperature)
             edits.append(
                 (
                     c.zone_name(self.coordinator.data.zones[index], index),
@@ -206,17 +210,7 @@ class IZoneFavouriteScene(IZoneEntity, Scene):
                     lambda f: _stored_zone(f, index) == zones[index],
                 )
             )
-        if fan is not None:
-            fan_value = FAN_CHOICES[fan]
-            speeds = c.fan_speeds(self.coordinator.data.system)
-            if fan_value and fan_value not in speeds:
-                raise ServiceValidationError(
-                    translation_domain=c.DOMAIN,
-                    translation_key="fan_speeds",
-                    translation_placeholders={
-                        "speeds": ", ".join(FAN_NAMES[speed] for speed in speeds)
-                    },
-                )
+        if fan_value is not None:
             edits.append(
                 (
                     "fan",
@@ -235,15 +229,8 @@ class IZoneFavouriteScene(IZoneEntity, Scene):
             )
         await self._write(current, edits)
 
-    def _zone_edit(
-        self,
-        favourite: dict[str, Any],
-        zone: str,
-        zone_mode: str | None,
-        temperature: float | None,
-    ) -> tuple[int, list[dict[str, int]]]:
-        """The zone's index, and all 14 zones with that one changed: the
-        command replaces every zone, so the others are sent as stored."""
+    def _zone_target(self, zone: str, zone_mode: str | None) -> tuple[int, int]:
+        """The zone's index and the mode to store, once they're checked."""
         index = self._zone_index(zone)
         data = self.coordinator.data.zones[index]
         name = c.zone_name(data, index)
@@ -252,15 +239,6 @@ class IZoneFavouriteScene(IZoneEntity, Scene):
                 translation_domain=c.DOMAIN,
                 translation_key="zone_run_by_system",
                 translation_placeholders={"zone": name},
-            )
-        zones = []
-        for slot in range(FAVOURITE_ZONE_SLOTS):
-            stored = _stored_zone(favourite, slot)
-            zones.append(
-                {
-                    "Mode": stored["Mode"] or c.ZONE_MODE_CLOSE,
-                    "Setpoint": stored["Setpoint"] or to_centi(23),
-                }
             )
         # Without a zone_mode there's a temperature (checked by the caller),
         # and as on a zone, a temperature means auto.
@@ -273,6 +251,40 @@ class IZoneFavouriteScene(IZoneEntity, Scene):
                 translation_key="zone_open_close_only",
                 translation_placeholders={"zone": name},
             )
+        return index, new_mode
+
+    def _fan_value(self, fan: str) -> int:
+        """The fan speed to store, if this unit's fan has it."""
+        value = FAN_CHOICES[fan]
+        speeds = c.fan_speeds(self.coordinator.data.system)
+        if value and value not in speeds:
+            raise ServiceValidationError(
+                translation_domain=c.DOMAIN,
+                translation_key="fan_speeds",
+                translation_placeholders={
+                    "speeds": ", ".join(FAN_NAMES[speed] for speed in speeds)
+                },
+            )
+        return value
+
+    @staticmethod
+    def _zone_edit(
+        favourite: dict[str, Any],
+        index: int,
+        new_mode: int,
+        temperature: float | None,
+    ) -> list[dict[str, int]]:
+        """All 14 zones with that one changed: the command replaces every
+        zone, so the others are sent as stored."""
+        zones = []
+        for slot in range(FAVOURITE_ZONE_SLOTS):
+            stored = _stored_zone(favourite, slot)
+            zones.append(
+                {
+                    "Mode": stored["Mode"] or c.ZONE_MODE_CLOSE,
+                    "Setpoint": stored["Setpoint"] or to_centi(23),
+                }
+            )
         zones[index] = {
             "Mode": new_mode,
             "Setpoint": (
@@ -281,7 +293,7 @@ class IZoneFavouriteScene(IZoneEntity, Scene):
                 else to_centi(temperature)
             ),
         }
-        return index, zones
+        return zones
 
     def _zone_index(self, zone: str) -> int:
         """A zone's index, from its name (any case) or its number (1 = first)."""
