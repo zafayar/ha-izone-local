@@ -12,9 +12,10 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
 from .api import IZoneClient, async_listen_for_changes
-from .const import CONF_UID, DOMAIN, brand_name, system_name, unit_model
+from .const import CONF_UID, DOMAIN
 from .coordinator import IZoneConfigEntry, IZoneCoordinator
 from .discovery import async_start_discovery
+from .entity import ac_device_info
 from .services import async_setup_services
 
 _LOGGER = logging.getLogger(__name__)
@@ -55,14 +56,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: IZoneConfigEntry) -> boo
         entry.async_on_unload(transport.close)
 
     registry = dr.async_get(hass)
-    system = coordinator.data.system
     ac = registry.async_get_or_create(
         config_entry_id=entry.entry_id,
-        identifiers={(DOMAIN, coordinator.uid)},
-        manufacturer=brand_name(system),
-        model=unit_model(system),
-        name=system_name(system),
         sw_version=coordinator.hub_firmware,
+        **ac_device_info(coordinator),
     )
     coordinator.ac_device_id = ac.id  # to show a firmware update
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

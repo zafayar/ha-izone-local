@@ -22,6 +22,17 @@ from .const import (
 from .coordinator import IZoneCoordinator, PendingKey
 
 
+def ac_device_info(coordinator: IZoneCoordinator) -> DeviceInfo:
+    """The AC system's device: the entities' parent, and what setup registers."""
+    system = coordinator.data.system
+    return DeviceInfo(
+        identifiers={(DOMAIN, coordinator.uid)},
+        manufacturer=brand_name(system),
+        model=unit_model(system),
+        name=system_name(system),
+    )
+
+
 def _is_pending(status: str) -> bool:
     return status not in (STATUS_READY, STATUS_FAILED)
 
@@ -34,13 +45,7 @@ class IZoneEntity(CoordinatorEntity[IZoneCoordinator]):
     def __init__(self, coordinator: IZoneCoordinator, key: str) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{coordinator.uid}_{key}"
-        system = coordinator.data.system
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, coordinator.uid)},
-            manufacturer=brand_name(system),
-            model=unit_model(system),
-            name=system_name(system),
-        )
+        self._attr_device_info = ac_device_info(coordinator)
 
     @property
     def system(self) -> dict[str, Any]:
