@@ -15,6 +15,16 @@ CONF_NOTIFICATIONS = "notifications"
 DEFAULT_NOTIFICATIONS = True
 
 SCAN_INTERVAL = timedelta(seconds=15)
+# While the bridge's change broadcasts reach Home Assistant, polling is only a
+# backstop, so it runs less often: each poll is 1 + N requests to a device
+# that copes badly with load. The broadcasts come 5-14 s after a change
+# (measured). A poll that finds a changed setting no broadcast announced
+# within BROADCAST_LATE goes back to SCAN_INTERVAL.
+SCAN_INTERVAL_BROADCASTS = timedelta(seconds=30)
+BROADCAST_LATE = 20
+# The fields a change made elsewhere (the wall controller, the app) moves.
+SYSTEM_SETTINGS = ("SysOn", "SysMode", "SysFan", "Setpoint", "iSaveOn")
+ZONE_SETTINGS = ("Mode", "Setpoint", "MinAir", "MaxAir")
 
 # Requested changes are reconciled with the bridge in a loop: sync, compare,
 # send the next command, repeat. The bridge reports a change 0-2 s after

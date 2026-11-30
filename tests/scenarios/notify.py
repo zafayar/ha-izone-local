@@ -14,7 +14,9 @@ import sys
 import ha_stubs  # noqa: F401
 from ha_stubs import ConfigEntry
 from izone_local import api
-from izone_local.coordinator import IZoneCoordinator
+from izone_local import const as c
+from izone_local import coordinator as coordinator_module
+from izone_local.coordinator import IZoneCoordinator, IZoneData
 
 fails = []
 
@@ -78,6 +80,63 @@ async def main():
     await asyncio.sleep(0.05)
     check("no extra refresh while the reconcile loop runs", calls == [1], calls)
     co._loop_task.cancel()
+
+    # Polling: less often while broadcasts arrive, back to normal if a change
+    # shows that no broadcast announced.
+    c.BROADCAST_LATE = 0.2
+    fresh = IZoneCoordinator(None, entry, None, "1")
+    check("polls every 15 s to start with", fresh.update_interval == c.SCAN_INTERVAL)
+    check(
+        "a broadcast: every 30 s",
+        co.update_interval == c.SCAN_INTERVAL_BROADCASTS,
+        co.update_interval,
+    )
+
+    def state(mode, temp=2000):
+        return IZoneData(system={"SysOn": 1}, zones={0: {"Mode": mode, "Temp": temp}})
+
+    co.data = state(2)
+    co._check_broadcasts(state(3))  # just announced
+    co.data = state(3)
+    await asyncio.sleep(0.25)
+    co._check_broadcasts(state(3, temp=2100))
+    check(
+        "only a temperature moved: nothing missed",
+        co._unannounced_at is None,
+    )
+    co._wants[(0, "Mode")] = coordinator_module._Want(2, 0)
+    co._check_broadcasts(state(2))
+    co._wants.clear()
+    check("our own change in progress: nothing missed", co._unannounced_at is None)
+    co._check_broadcasts(state(2))
+    co.data = state(2)
+    check(
+        "a change with no broadcast yet: noted, still every 30 s",
+        co._unannounced_at is not None
+        and co.update_interval == c.SCAN_INTERVAL_BROADCASTS,
+    )
+    co._check_broadcasts(state(2))
+    check(
+        "the next poll soon after: still waiting for the broadcast",
+        co._unannounced_at is not None
+        and co.update_interval == c.SCAN_INTERVAL_BROADCASTS,
+    )
+    co.notify_changed("iZoneChanged_Zones")  # arrives late
+    co._check_broadcasts(state(2))
+    check("the broadcast came late: nothing missed", co._unannounced_at is None)
+    await asyncio.sleep(0.25)
+    co._check_broadcasts(state(1))
+    co.data = state(1)
+    await asyncio.sleep(0.25)
+    co._check_broadcasts(state(1))
+    check(
+        "no broadcast for a change: back to every 15 s",
+        co.update_interval == c.SCAN_INTERVAL and co._unannounced_at is None,
+        co.update_interval,
+    )
+    co._check_broadcasts(state(3))
+    check("polling normally: nothing to check", co._unannounced_at is None)
+    await asyncio.sleep(0.05)  # let the refreshes the broadcasts asked for run
     print("\nALL PASSED" if not fails else f"\nFAILED: {fails}")
     sys.exit(1 if fails else 0)
 

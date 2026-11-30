@@ -178,6 +178,7 @@ class DataUpdateCoordinator[T]:
     ):
         self.hass = hass
         self.config_entry = config_entry
+        self.update_interval = update_interval  # can be changed at any time
         self.data = None
         self.last_update_success = True
 

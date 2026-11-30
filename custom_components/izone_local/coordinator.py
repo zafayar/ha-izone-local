@@ -52,6 +52,18 @@ class IZoneData:
     zones: dict[int, dict[str, Any]] = field(default_factory=dict)
 
 
+def _settings(data: IZoneData) -> tuple:
+    """The settings a change elsewhere moves (not temperatures, which
+    change by themselves)."""
+    return (
+        tuple(data.system.get(f) for f in c.SYSTEM_SETTINGS),
+        tuple(
+            tuple(zone.get(f) for f in c.ZONE_SETTINGS)
+            for _, zone in sorted(data.zones.items())
+        ),
+    )
+
+
 @dataclass
 class _Want:
     """A value the user asked for that the bridge doesn't show yet."""
@@ -133,6 +145,10 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
         self.favourites: dict[int, dict[str, Any]] = {}
         self._favourites_read: float | None = None  # when, monotonic
         self._favourites_handle: asyncio.TimerHandle | None = None
+        # Change broadcasts: when the last arrived, and since when a poll has
+        # found a change none announced (see _check_broadcasts).
+        self._broadcast_at: float | None = None
+        self._unannounced_at: float | None = None
 
     @property
     def hub_firmware(self) -> str | None:
@@ -159,6 +175,7 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
                 translation_placeholders={"error": str(err)},
             ) from err
         data = IZoneData(system=system, zones=zones)
+        self._check_broadcasts(data)
         if self.data is not None and set(zones) != set(self.data.zones):
             # Entities and devices are made per zone at setup.
             _LOGGER.info("The bridge reports different zones now; reloading")
@@ -168,6 +185,34 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
         await self._refresh_firmware()
         self._update_filter_notification(system)
         return data
+
+    def _check_broadcasts(self, data: IZoneData) -> None:
+        """Back to the normal poll if broadcasts stop arriving: a setting
+        changed elsewhere, and no broadcast came within BROADCAST_LATE (it
+        can arrive after the poll that finds the change)."""
+        if self.update_interval != c.SCAN_INTERVAL_BROADCASTS:
+            return
+        now = time.monotonic()
+        broadcast = self._broadcast_at or 0.0
+        if self._unannounced_at is not None:
+            if broadcast >= self._unannounced_at:
+                self._unannounced_at = None  # it came late
+            elif now - self._unannounced_at >= c.BROADCAST_LATE:
+                _LOGGER.info(
+                    "A change showed with no broadcast from the bridge; "
+                    "polling every %s s again",
+                    c.SCAN_INTERVAL.total_seconds(),
+                )
+                self.update_interval = c.SCAN_INTERVAL
+                self._unannounced_at = None
+                return
+        if (
+            self.data is not None
+            and not self._wants  # our own changes are read by the loop
+            and now - broadcast > c.BROADCAST_LATE
+            and _settings(data) != _settings(self.data)
+        ):
+            self._unannounced_at = self._unannounced_at or now
 
     # Notifications -------------------------------------------------------
 
@@ -460,6 +505,10 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
         Ignored while the reconcile loop runs, since it's reading anyway. The
         refresh is debounced, so a burst of broadcasts costs one read.
         """
+        self._broadcast_at = time.monotonic()
+        if self.update_interval != c.SCAN_INTERVAL_BROADCASTS:
+            _LOGGER.debug("Change broadcasts arrive; polling less often")
+            self.update_interval = c.SCAN_INTERVAL_BROADCASTS
         if message.endswith("_Schedules"):
             self._schedule_favourites()
         if self._loop_task is not None and not self._loop_task.done():
