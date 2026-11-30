@@ -1,7 +1,6 @@
 """Settings: each zone's minimum and maximum airflow.
 
-There's no sleep-timer setting: on a real controller, setting it turns the AC
-on, and setting it back to 0 doesn't cancel it (only turning the AC off does).
+(The sleep timer is a select, with the wall panel's steps: see select.py.)
 """
 
 from __future__ import annotations
