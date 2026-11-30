@@ -130,14 +130,10 @@ class IZoneLocalConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             host = user_input[CONF_HOST]
-            client = IZoneClient(async_get_clientsession(self.hass), host)
-            try:
-                uid, _ = await client.get_system()
-            except IZoneError as err:
-                _LOGGER.debug("Cannot connect to %s: %s", host, err)
+            if (found := await self._async_probe(host)) is None:
                 errors["base"] = "cannot_connect"
             else:
-                await self.async_set_unique_id(uid or host)
+                await self.async_set_unique_id(found[0])
                 self._abort_if_unique_id_mismatch(reason="wrong_bridge")
                 return self.async_update_reload_and_abort(
                     entry, data_updates={CONF_HOST: host}
@@ -150,20 +146,26 @@ class IZoneLocalConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    async def _async_create(
-        self, host: str, errors: dict[str, str] | None = None
-    ) -> ConfigFlowResult | None:
+    async def _async_probe(self, host: str) -> tuple[str, dict[str, Any]] | None:
+        """(unique ID, system datagram) of the bridge at `host`, or None if it
+        can't be reached. A bridge that reports no ID is known by its address."""
         client = IZoneClient(async_get_clientsession(self.hass), host)
         try:
             uid, system = await client.get_system()
         except IZoneError as err:
             _LOGGER.debug("Cannot connect to %s: %s", host, err)
+            return None
+        return uid or host, system
+
+    async def _async_create(
+        self, host: str, errors: dict[str, str] | None = None
+    ) -> ConfigFlowResult | None:
+        if (found := await self._async_probe(host)) is None:
             if errors is None:
                 return self.async_abort(reason="cannot_connect")
             errors["base"] = "cannot_connect"
             return None
-        if not uid:
-            uid = host
+        uid, system = found
         await self.async_set_unique_id(uid)
         # If the bridge moved to a new DHCP address, update the existing entry.
         self._abort_if_unique_id_configured(updates={CONF_HOST: host})
