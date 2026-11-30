@@ -295,15 +295,18 @@ values fall back to "iZone".
   needs host networking. Without them you can still enter the address, and
   changes made elsewhere show at the next poll.
 
-**With HACS (recommended):**
+**From the Marketplace or HACS (recommended):**
 
-1. Click the **Open in HACS** badge above, or in HACS open the ⋮ menu →
-   **Custom repositories**, add `https://github.com/zafayar/ha-izone-local`
-   with the type **Integration**.
+1. Click the badge at the top of this page. Or search for **iZone Local** in
+   **Settings → Marketplace** (Home Assistant 2026.11 and later) or in HACS
+   (earlier versions).
+   If it isn't listed yet, open the ⋮ menu → **Custom repositories**, add
+   `https://github.com/zafayar/ha-izone-local` with the type
+   **Integration**.
 2. Install **iZone Local (API v2)**, then restart Home Assistant.
 3. Go to **Settings → Devices & services → Add integration → iZone Local**.
 
-HACS offers updates as new releases are published.
+Updates are offered there as new releases are published.
 
 **By hand:** copy `custom_components/izone_local` into your Home Assistant
 `config/custom_components/` folder, restart, then add the integration as in
@@ -335,7 +338,8 @@ the new address.
 
 1. Go to **Settings → Devices & services → iZone Local**, open the ⋮ menu on
    the entry and choose **Delete**. Its devices and entities go with it.
-2. To uninstall it too, remove **iZone Local (API v2)** in HACS (or delete
+2. To uninstall it too, remove **iZone Local (API v2)** in the Marketplace
+   or HACS (or delete
    `config/custom_components/izone_local`), then restart Home Assistant.
 
 Nothing is changed on the bridge or the controller, apart from any
@@ -491,7 +495,10 @@ The power-cycle example for an unresponsive bridge is under
   iZone app.
 
 For anything else, turn on debug logging (see below) and download the
-diagnostics from the AC's device page.
+diagnostics from the AC's device page. To report a problem, open an
+[issue](https://github.com/zafayar/ha-izone-local/issues/new/choose) and
+attach both. The diagnostics leave out the bridge's ID, address, the hub's
+serial number and the controller's passwords.
 
 ## Testing status
 
@@ -555,7 +562,8 @@ python -m unittest discover -s tests -v
 ```
 
 Each scenario in `tests/scenarios/` can also be run on its own and prints a
-line per check. `tests/live/` has scripts that drive a real bridge and then
+line per check. `tests/test_repo_files.py` checks the files the Marketplace
+and hassfest read (manifest, `hacs.json`, translations, brand icons). `tests/live/` has scripts that drive a real bridge and then
 restore it (see its README). CI (`.github/workflows/ci.yml`) runs the tests
 with coverage (every line and branch; it fails below 100%), ruff (settings in
 `pyproject.toml`; run `ruff check` and `ruff format --check` on

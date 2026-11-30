@@ -1,0 +1,49 @@
+name: Bug report
+description: Something doesn't work as the README describes.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Please check [Troubleshooting](https://github.com/zafayar/ha-izone-local#troubleshooting)
+        first. The diagnostics file leaves out the bridge's ID, address, the
+        hub's serial number and the controller's passwords; check a log
+        before attaching it too.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Integration version
+      placeholder: "0.8.3"
+    validations:
+      required: true
+  - type: input
+    id: ha
+    attributes:
+      label: Home Assistant version
+      placeholder: "2026.11.3"
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Bridge firmware
+      description: The AC device's software version in Home Assistant.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: >
+        From the AC's device page: ⋮ → Download diagnostics. Drag the file here.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Debug log
+      description: The lines from `custom_components.izone_local`, with debug logging on.
+      render: text
