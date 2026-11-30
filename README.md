@@ -162,8 +162,8 @@ AC off when it runs out. It offers the wall panel's steps: off, 30 minutes,
 - While it runs, the select shows the time left rounded up to a step (5 h
   59 min left shows as 6 hours). For the exact time left, the **Sleep timer
   left** sensor has the controller's own countdown in minutes (0 with no
-  timer), which dashboards show as "47 min". The select's `minutes_left`
-  attribute has the same number.
+  timer, or with the AC off), which dashboards show as "47 min". The
+  select's `minutes_left` attribute has the same number.
 - Choosing a time while the AC is off turns the AC on for that long, as the
   panel's button does. Choosing a time while a timer runs replaces it.
 - **Off** cancels the timer and leaves the AC running. Turning the AC off
@@ -187,8 +187,11 @@ Each favourite saved in the iZone app (AC mode, fan and per-zone settings)
 is a scene, named after the favourite. Slots still called "Favourite 1" to
 "Favourite 9" are added but disabled; enable them if you use them. A scene's
 attributes show what it does, for example `zones: {Master: auto 22.0,
-Living: close}`. Favourites are read when the integration starts, so reload
-it after renaming or adding one in the app.
+Living: close}`. A favourite edited or renamed in the app shows here within
+about 5 minutes, if the bridge's broadcasts reach Home Assistant (see
+[How data is updated](#how-data-is-updated)); one newly set up or cleared in
+the app reloads the integration so its scene is added or removed. Without
+broadcasts, reload the integration after changing favourites in the app.
 
 Activating a scene sends one `FavouriteSet` command, and returns once the
 controller accepts it. The controller turns the AC on within a second or two,
@@ -351,19 +354,23 @@ favourites you edited.
   (system) and one `Type 2` request for each zone, all to
   `POST /iZoneRequestV2`. Requests are sent one at a time because the bridge is
   a small embedded device. A dropped request or server error is retried twice
-  before an entity goes unavailable.
-- **Change broadcasts:** a few seconds after any change (including ones made
-  at the wall controller or in the iZone app) the bridge broadcasts
-  `iZoneChanged_*` on UDP 7005, and the integration reads it straight away.
-  Broadcasts only reach Home Assistant on the bridge's subnet (and, in Docker,
-  with host networking); otherwise such changes show at the next poll.
+  before an entity goes unavailable. While change broadcasts arrive (below),
+  polling is only a backstop and runs every 30 seconds; if a poll finds a
+  change that no broadcast announced, it goes back to every 15 seconds.
+- **Change broadcasts:** 5–14 s after any change (including ones made at the
+  wall controller or in the iZone app) the bridge broadcasts
+  `iZoneChanged_System`, `_Zones` and `_Schedules` on UDP 7005, whatever
+  changed, and the integration reads it straight away. Broadcasts only reach
+  Home Assistant on the bridge's subnet (and, in Docker, with host
+  networking); otherwise such changes show at the next poll.
 - **Commands:** sent to `POST /iZoneCommandV2` (for example `{"SysOn": 1}` or
   `{"ZoneMode": {"Index": 0, "Mode": 3}}`). The bridge replies `OK`, and
   reports the change 0–2 s later. See "How changes are applied" above.
 - **Temperatures:** the API sends whole numbers in hundredths of a degree
   (2350 = 23.5 °C). Setpoints are limited to 15–30 °C in 0.5° steps.
 - **Less often:** firmware versions every 6 hours; favourites when the
-  integration starts (reload it after changing them in the app); a discovery
+  integration starts, and again 20 s after change broadcasts, at most every
+  5 minutes (9 requests, so not after every change); a discovery
   broadcast when Home Assistant starts and every 30 minutes, which also picks
   up a bridge's new address.
 - **Zones added or removed** on the controller are picked up at the next
@@ -375,10 +382,10 @@ favourites you edited.
   and VRF systems, iLight, iDrate and iPower.
 - The sleep timer only takes the panel's steps. The controller counts
   whole minutes, so the time left is good to about a minute.
-- Favourites are read when the integration starts. After adding or renaming
-  one in the app, reload the integration.
-- Changes made at the wall controller or in the app show within seconds only
-  if the bridge's broadcasts reach Home Assistant; otherwise within 15 s.
+- A favourite changed in the app can take up to 5 minutes to show, and
+  without broadcasts only after a reload of the integration.
+- Changes made at the wall controller or in the app show within 5–14 s if the
+  bridge's broadcasts reach Home Assistant; otherwise within 15 s.
 - The controller can take up to a minute to finish a favourite, and ignores
   zone commands meanwhile.
 - One bridge per entry; add each bridge as its own entry.

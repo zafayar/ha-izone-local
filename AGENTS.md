@@ -37,8 +37,14 @@ API v2. It's installed through the Home Assistant Marketplace or HACS.
 ## Code review, 30 November 2026
 
 A full read of the integration (16 modules, about 3,300 lines) for bugs,
-simplifications and enhancements. Nothing has been changed yet; the plan
-is at the end.
+simplifications and enhancements. The plan at the end is done: items 1–14
+are in, each in its own commit; 15 was left as noted.
+
+Measured on the live bridge for items 12 and 13: after any change (a
+favourite edit, a zone's airflow), the bridge broadcasts
+`iZoneChanged_System`, `_Zones` and `_Schedules` together, 5–14 s later.
+So `_Schedules` doesn't single out favourites, and the favourites are
+re-read at most every 5 minutes.
 
 ### Fixes (small, behaviour visible to users)
 
