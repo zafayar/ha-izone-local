@@ -2,6 +2,13 @@
 
 import asyncio
 
+from izone_local.fields import command
+
+
+async def send(c, key, value):
+    """Set one field, as the reconcile loop does (temperatures in hundredths)."""
+    await c.command(*command(key, value))
+
 
 async def snap(c):
     _, s = await c.get_system()
@@ -30,21 +37,21 @@ async def restore(c, orig):
         if z["Setpoint"] != zs:
             # A setpoint only sticks in Auto: switch, set, then put the mode back.
             if z["Mode"] not in (3, 4):
-                await c.set_zone_mode(i, 3)
+                await send(c, (i, "Mode"), 3)
                 await _wait(c, i, "Mode", 3)
-            await c.set_zone_setpoint(i, zs / 100)
+            await send(c, (i, "Setpoint"), zs)
             await _wait(c, i, "Setpoint", zs)
             z = await c.get_zone(i)
         if z["Mode"] != zm and zm in (1, 2, 3):
-            await c.set_zone_mode(i, zm)
+            await send(c, (i, "Mode"), zm)
             await _wait(c, i, "Mode", zm)
     _, sd = await c.get_system()
     if sd["SysMode"] != mode:
-        await c.set_mode(mode)
+        await send(c, (None, "SysMode"), mode)
     if sd["SysFan"] != fan:
-        await c.set_fan(fan)
+        await send(c, (None, "SysFan"), fan)
     if sd["SysOn"] != on:
-        await c.set_power(bool(on))
+        await send(c, (None, "SysOn"), on)
     await asyncio.sleep(3)
     now = await snap(c)
     return now == orig, now

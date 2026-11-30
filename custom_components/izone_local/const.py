@@ -22,9 +22,6 @@ SCAN_INTERVAL = timedelta(seconds=15)
 # within BROADCAST_LATE goes back to SCAN_INTERVAL.
 SCAN_INTERVAL_BROADCASTS = timedelta(seconds=30)
 BROADCAST_LATE = 20
-# The fields a change made elsewhere (the wall controller, the app) moves.
-SYSTEM_SETTINGS = ("SysOn", "SysMode", "SysFan", "Setpoint", "iSaveOn")
-ZONE_SETTINGS = ("Mode", "Setpoint", "MinAir", "MaxAir")
 
 # Requested changes are reconciled with the bridge in a loop: sync, compare,
 # send the next command, repeat. The bridge reports a change 0-2 s after

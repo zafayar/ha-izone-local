@@ -331,46 +331,6 @@ class IZoneClient:
                 self._last_command = time.monotonic()
         raise IZoneCommandError(f"{name}={value!r} rejected: {text!r}")
 
-    # Convenience wrappers ------------------------------------------------
-
-    async def set_power(self, on: bool) -> None:
-        await self.command("SysOn", 1 if on else 0)
-
-    async def set_mode(self, mode: int) -> None:
-        await self.command("SysMode", mode)
-
-    async def set_fan(self, fan: int) -> None:
-        await self.command("SysFan", fan)
-
-    async def set_setpoint(self, celsius: float) -> None:
-        # Note: the datagram field is "Setpoint" but the command is "SysSetpoint".
-        await self.command("SysSetpoint", to_centi(celsius))
-
-    async def set_isave(self, on: bool) -> None:
-        await self.command("iSaveOn", 1 if on else 0)
-
-    async def set_sleep_timer(self, minutes: int) -> None:
-        """Turn the AC off after this many minutes (a multiple of 30, up to
-        720); 0 cancels the timer. Turns the AC on if it's off."""
-        await self.command("SysSleepTimer", minutes)
-
-    async def set_zone_mode(self, index: int, mode: int) -> None:
-        await self.command("ZoneMode", {"Index": index, "Mode": mode})
-
-    async def set_zone_setpoint(self, index: int, celsius: float) -> None:
-        # Only takes effect while the zone is in Auto; on a closed/open zone the
-        # bridge switches it to Auto and drops the value. The coordinator
-        # switches the zone to Auto first and re-sends if the value is dropped.
-        await self.command(
-            "ZoneSetpoint", {"Index": index, "Setpoint": to_centi(celsius)}
-        )
-
-    async def set_zone_max_air(self, index: int, percent: int) -> None:
-        await self.command("ZoneMaxAir", {"Index": index, "MaxAir": percent})
-
-    async def set_zone_min_air(self, index: int, percent: int) -> None:
-        await self.command("ZoneMinAir", {"Index": index, "MinAir": percent})
-
 
 def clean_name(value: Any) -> str:
     """A name without the firmware's padding (NUL and 0xFF bytes)."""

@@ -18,6 +18,8 @@ from izone_local import climate
 from izone_local.api import IZoneClient
 from izone_local.coordinator import IZoneCoordinator
 
+from live.bridge_state import send
+
 fails = []
 
 
@@ -145,16 +147,16 @@ async def main():
                     continue
                 if mode in (3, 4) and z["Setpoint"] != sp:
                     if z["Mode"] not in (3, 4):
-                        await client.set_zone_mode(i, 3)
-                    await client.set_zone_setpoint(i, sp / 100)
+                        await send(client, (i, "Mode"), 3)
+                    await send(client, (i, "Setpoint"), sp)
             await asyncio.sleep(2)
             await co.async_refresh()
             for i, (mode, _) in orig_z.items():
                 z = co.data.zones[i]
                 if not z.get("Bypass") and z["Mode"] != mode and mode in (1, 2, 3):
-                    await client.set_zone_mode(i, mode)
+                    await send(client, (i, "Mode"), mode)
             if co.data.system["SysOn"] != orig_sys["SysOn"]:
-                await client.set_power(bool(orig_sys["SysOn"]))
+                await send(client, (None, "SysOn"), orig_sys["SysOn"])
             await asyncio.sleep(3)
             await co.async_refresh()
             now_sys = {k: co.data.system[k] for k in orig_sys}

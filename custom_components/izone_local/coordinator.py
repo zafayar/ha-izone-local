@@ -6,7 +6,7 @@ import asyncio
 import logging
 import time
 from collections import deque
-from collections.abc import Awaitable, Callable, Coroutine, Iterable
+from collections.abc import Callable, Coroutine, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -17,6 +17,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from . import const as c
+from . import fields
 from .api import (
     FAVOURITE_COUNT,
     IZoneClient,
@@ -24,20 +25,12 @@ from .api import (
     IZoneError,
     clean_name,
     describe_firmware_changes,
-    from_centi,
 )
+from .fields import POWER, PendingKey
 
 _LOGGER = logging.getLogger(__name__)
 
 type IZoneConfigEntry = ConfigEntry[IZoneCoordinator]
-
-# One field of the desired state: (zone index, field name), with None as the
-# index for the system datagram. E.g. (2, "Mode"), (None, "SysOn").
-type PendingKey = tuple[int | None, str]
-
-# The sleep timer is asked for by the minutes left, which the bridge reports
-# (the command itself is SysSleepTimer).
-SLEEP_TIMER_KEY: PendingKey = (None, "SleepTimerM")
 
 _UNSEEN = object()  # a want's last_seen before the first sync after the request
 
@@ -56,9 +49,9 @@ def _settings(data: IZoneData) -> tuple:
     """The settings a change elsewhere moves (not temperatures, which
     change by themselves)."""
     return (
-        tuple(data.system.get(f) for f in c.SYSTEM_SETTINGS),
+        tuple(data.system.get(f) for f in fields.SYSTEM_SETTINGS),
         tuple(
-            tuple(zone.get(f) for f in c.ZONE_SETTINGS)
+            tuple(zone.get(f) for f in fields.ZONE_SETTINGS)
             for _, zone in sorted(data.zones.items())
         ),
     )
@@ -346,10 +339,10 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
         changes = self._with_auto(changes)
         deadline = time.monotonic() + c.PENDING_TIMEOUT
         for key, value in changes.items():
-            self._wants[key] = _Want(
-                value, deadline, unless_zones_on=ac_off_unless_zones_on
-            )
+            self._wants[key] = _Want(value, deadline)
             self._failed.pop(key, None)
+        if ac_off_unless_zones_on and POWER in changes:
+            self._wants[POWER].unless_zones_on = True
         request = _Request(
             frozenset(changes), asyncio.get_running_loop().create_future()
         )
@@ -422,11 +415,11 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
         bridge only keeps a setpoint on a zone in Auto (or Override)."""
         added = {
             (index, "Mode"): c.ZONE_MODE_AUTO
-            for index, name in changes
-            if index is not None
-            and name == "Setpoint"
+            for key in changes
+            if (index := key[0]) is not None
+            and (modes := fields.of(key).needs_zone_mode)
             and (index, "Mode") not in changes
-            and self.zone_view(index).get("Mode") not in c.ZONE_MODES_SETPOINT
+            and self.zone_view(index).get("Mode") not in modes
         }
         return changes | added
 
@@ -600,7 +593,7 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
     async def _sync(self) -> None:
         """Read the system and the zones that have pending changes."""
         zones = {i for i, _ in self._wants if i is not None}
-        off = self._wants.get((None, "SysOn"))
+        off = self._wants.get(POWER)
         if off and off.unless_zones_on and not off.sent_at:
             # Whether the AC goes off depends on every zone: read them all.
             zones = set(self.data.zones)
@@ -618,13 +611,13 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
         now = time.monotonic()
         for key, want in list(self._wants.items()):
             actual = self._raw(data, key)
-            if self._shows(key, actual, want.value):
+            if fields.of(key).shows(actual, want.value):
                 del self._wants[key]
                 continue
             if self._sensor_wait(data, key, want, now):
                 continue
             seen, want.last_seen = want.last_seen, actual
-            if seen is not _UNSEEN and self._moved(key, seen, actual):
+            if seen is not _UNSEEN and fields.of(key).moved(seen, actual):
                 del self._wants[key]
                 _LOGGER.info(
                     "%s was changed elsewhere to %r while %r was being applied; "
@@ -641,7 +634,7 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
         # The AC only goes off if no zone is on, judged on fresh data (and
         # changes still on their way): a zone opened from the wall controller
         # in the meantime keeps it on.
-        off = self._wants.get((None, "SysOn"))
+        off = self._wants.get(POWER)
         if (
             off
             and off.value == 0
@@ -649,7 +642,7 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
             and not off.sent_at
             and any(c.zone_is_on(self._view(i, z)) for i, z in data.zones.items())
         ):
-            del self._wants[(None, "SysOn")]
+            del self._wants[POWER]
         active = {k for k, w in self._wants.items() if not w.waiting_for_sensor}
         for request in self._requests:
             if not request.done.done() and not request.keys & active:
@@ -661,22 +654,6 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
                     request.done.set_result(None)
         self._requests = [r for r in self._requests if not r.done.done()]
 
-    @staticmethod
-    def _shows(key: PendingKey, actual: Any, wanted: Any) -> bool:
-        """Whether the bridge shows the value asked for. The sleep timer
-        starts counting down at once, so a minute less counts."""
-        if key == SLEEP_TIMER_KEY and wanted and isinstance(actual, int):
-            return wanted - 1 <= actual <= wanted
-        return actual == wanted
-
-    @staticmethod
-    def _moved(key: PendingKey, seen: Any, actual: Any) -> bool:
-        """Whether a field changed between syncs other than by itself: a
-        running sleep timer ticking down a minute isn't a change."""
-        if key == SLEEP_TIMER_KEY and isinstance(seen, int) and isinstance(actual, int):
-            return not 0 <= seen - actual <= 1
-        return actual != seen
-
     def _sensor_wait(
         self, data: IZoneData, key: PendingKey, want: _Want, now: float
     ) -> bool:
@@ -687,9 +664,7 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
         """
         index, name = key
         zone = data.zones.get(index) if index is not None else None
-        needs_sensor = name == "Setpoint" or (
-            name == "Mode" and want.value in c.ZONE_MODES_SETPOINT
-        )
+        needs_sensor = fields.of(key).needs_sensor(want.value)
         if zone is not None and needs_sensor and c.sensor_faulted(zone):
             if not want.waiting_for_sensor:
                 _LOGGER.warning(
@@ -766,75 +741,42 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
                 want.due_again(now) and want.attempts < c.MAX_ATTEMPTS
             )
             if due and not self._blocked(key, want):
-                ready.append((self._order(key, want.value), key, want))
+                ready.append((fields.of(key).rank(want.value), key, want))
         if not ready:
             return None
         ready.sort(key=lambda r: r[0])  # stable: same order keeps request order
         _, key, want = ready[0]
         return key, want
 
-    @staticmethod
-    def _order(key: PendingKey, value: Any) -> int:
-        _, name = key
-        if (name == "Mode" and value == c.ZONE_MODE_CLOSE) or name == "SysMode":
-            return 0  # close zones and set the mode before powering on
-        if name == "Mode":
-            return 1
-        if name == "SysOn":
-            return 3 if value else 4
-        return 2
-
     def _blocked(self, key: PendingKey, want: _Want) -> bool:
-        index, name = key
-        if name == "Setpoint" and index is not None:
-            # The bridge drops a setpoint unless the zone is already in Auto
+        if modes := fields.of(key).needs_zone_mode:
+            # The bridge drops it unless the zone is already in such a mode
             # (async_request asks for Auto with it).
-            return self.data.zones.get(index, {}).get("Mode") not in (
-                c.ZONE_MODES_SETPOINT
-            )
-        if name == "SysOn":
-            # Power changes go after zone closes (and, for on, the mode).
+            return self.data.zones.get(key[0], {}).get("Mode") not in modes
+        if key == POWER:
+            # Power changes go after what has to come first (zone closes and,
+            # for on, the mode).
+            on = bool(want.value)
             return any(
-                w.sent_at is None
-                and (
-                    (n == "Mode" and w.value == c.ZONE_MODE_CLOSE)
-                    or (n == "SysMode" and want.value)
-                )
-                for (_, n), w in self._wants.items()
+                w.sent_at is None and fields.of(k).before_power(w.value, on)
+                for k, w in self._wants.items()
             )
         return False
 
     async def _send(self, key: PendingKey, want: _Want) -> None:
         want.sent_at = time.monotonic()
         want.attempts += 1
-        # Sent on its own now: normal timing, except for the slow timer.
-        want.resend_after = c.SLEEP_TIMER_SETTLE if key == SLEEP_TIMER_KEY else None
+        # Sent on its own now: normal timing, except for one slow to show.
+        want.resend_after = (
+            c.SLEEP_TIMER_SETTLE if fields.of(key).slow_to_show else None
+        )
         self.async_update_listeners()
         try:
-            await self._command(key, want.value)()
+            await self.client.command(*fields.of(key).send(key[0], want.value))
         except IZoneError as err:
             if key in self._wants:
                 self._fail(key, str(err))
                 self._settle(None)
-
-    def _command(self, key: PendingKey, value: Any) -> Callable[[], Awaitable[None]]:
-        client = self.client
-        index, name = key
-        if index is not None:
-            return {
-                "Mode": lambda: client.set_zone_mode(index, value),
-                "Setpoint": lambda: client.set_zone_setpoint(index, from_centi(value)),
-                "MinAir": lambda: client.set_zone_min_air(index, value),
-                "MaxAir": lambda: client.set_zone_max_air(index, value),
-            }[name]
-        return {
-            "SysOn": lambda: client.set_power(bool(value)),
-            "SysMode": lambda: client.set_mode(value),
-            "SysFan": lambda: client.set_fan(value),
-            "Setpoint": lambda: client.set_setpoint(from_centi(value)),
-            "iSaveOn": lambda: client.set_isave(bool(value)),
-            "SleepTimerM": lambda: client.set_sleep_timer(value),
-        }[name]
 
     @staticmethod
     def _raw(data: IZoneData, key: PendingKey) -> Any:

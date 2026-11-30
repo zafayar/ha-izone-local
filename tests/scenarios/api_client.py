@@ -180,11 +180,14 @@ async def main():
         await asyncio.gather(*(client.get_zone(i % 2) for i in range(6)))
         check("requests serialised", state["max_active"] == 1, state["max_active"])
 
-        await client.set_power(True)
-        await client.set_setpoint(23.4)
-        await client.set_zone_mode(0, 2)
-        await client.set_zone_setpoint(1, 21.0)
-        await client.set_isave(False)
+        for name, value in (
+            ("SysOn", 1),
+            ("SysSetpoint", 2350),
+            ("ZoneMode", {"Index": 0, "Mode": 2}),
+            ("ZoneSetpoint", {"Index": 1, "Setpoint": 2100}),
+            ("iSaveOn", 0),
+        ):
+            await client.command(name, value)
         check(
             "command payloads",
             state["commands"]
@@ -203,14 +206,14 @@ async def main():
         # Command spacing: two back-to-back commands are >= COMMAND_GAP apart
         api.COMMAND_GAP = 0.3
         t0 = asyncio.get_running_loop().time()
-        await client.set_fan(1)
-        await client.set_fan(2)
+        await client.command("SysFan", 1)
+        await client.command("SysFan", 2)
         gap = asyncio.get_running_loop().time() - t0
         check("commands spaced by COMMAND_GAP", gap >= 0.3, f"{gap:.2f}s")
         api.COMMAND_GAP = 0
         state["commands"].clear()
         state["busy"] = 2
-        await client.set_fan(4)
+        await client.command("SysFan", 4)
         check(
             "BUSY retried then OK",
             state["commands"] == [{"SysFan": 4}] * 3,
@@ -218,14 +221,14 @@ async def main():
         )
         state["busy"] = 10
         try:
-            await client.set_fan(4)
+            await client.command("SysFan", 4)
             check("persistent BUSY raises", False)
         except api.IZoneCommandError:
             check("persistent BUSY raises", True)
         state["busy"] = 0
 
         api.COMMAND_GAP = 0.5
-        await client.set_fan(1)
+        await client.command("SysFan", 1)
         r = client.command_ready_in()
         check("command_ready_in after a command", 0.3 < r <= 0.5, r)
         api.COMMAND_GAP = 0

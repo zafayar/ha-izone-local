@@ -9,8 +9,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import SLEEP_TIMER_OPTIONS, sleep_timer_left, sleep_timer_option
-from .coordinator import SLEEP_TIMER_KEY, IZoneConfigEntry, IZoneCoordinator, PendingKey
+from .coordinator import IZoneConfigEntry, IZoneCoordinator
 from .entity import IZoneEntity
+from .fields import POWER, SLEEP_TIMER, PendingKey
 
 # Each platform's updates are read by the coordinator, and commands are
 # queued by the client, so entities needn't be limited here.
@@ -52,14 +53,14 @@ class IZoneSleepTimer(IZoneEntity, SelectEntity):
         } | self._status_attributes()
 
     def _matches(self, key: PendingKey) -> bool:
-        return key == SLEEP_TIMER_KEY
+        return key == SLEEP_TIMER
 
     async def async_select_option(self, option: str) -> None:
         minutes = SLEEP_TIMER_OPTIONS[option]
         on = bool(self.system.get("SysOn"))
         if not on and not minutes:
             return  # no timer runs while the AC is off
-        changes: dict[PendingKey, Any] = {SLEEP_TIMER_KEY: minutes}
+        changes: dict[PendingKey, Any] = {SLEEP_TIMER: minutes}
         if not on:
-            changes[(None, "SysOn")] = 1  # the controller turns the AC on
+            changes[POWER] = 1  # the controller turns the AC on
         await self._apply(changes)
