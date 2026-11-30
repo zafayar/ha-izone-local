@@ -14,6 +14,7 @@ sys.path.insert(0, str(_ROOT / "custom_components"))
 import asyncio
 import json
 import socket
+import time
 import types
 
 import aiohttp
@@ -552,6 +553,14 @@ async def main():
             (1, "Mode") not in changes,
             changes,
         )
+        no_setpoint = [{"Mode": c.ZONE_MODE_AUTO}] + [{"Mode": c.ZONE_MODE_CLOSE}] * 13
+        changes, _ = co.favourite_changes({"Mode": 0, "Fan": 0, "Zones": no_setpoint})
+        check(
+            "favourite zone in auto with no setpoint: auto, its own setpoint kept",
+            changes.get((0, "Mode")) == c.ZONE_MODE_AUTO
+            and (0, "Setpoint") not in changes,
+            changes,
+        )
         closed = [{"Mode": c.ZONE_MODE_CLOSE, "Setpoint": 2300}] * 14
         changes, _ = co.favourite_changes({"Mode": 0, "Fan": 0, "Zones": closed})
         check(
@@ -572,9 +581,26 @@ async def main():
             failed and "rejected" in failed and other is None and SYS["iSaveOn"] == 1,
             (failed, other),
         )
+        check("a failure starts the timer that clears it", co._clear_handle is not None)
+        await asyncio.sleep(c.FAILED_SHOW + 0.05)
+        check(
+            "the failure clears on time, and the timer stops",
+            not co._failed and co._clear_handle is None,
+            (co._failed, co._clear_handle),
+        )
+        # Unloading stops the timer.
+        co._failed[(None, "SysFan")] = time.monotonic() + 60
+        co._schedule_clear()
+        handle = co._clear_handle
+        await co.async_shutdown()
+        co._failed.clear()
+        check(
+            "unload: the clearing timer is cancelled",
+            handle.cancelled() and co._clear_handle is None and co.shutdowns == 1,
+        )
+
         # A command that fails after its change was dropped (replaced by a
         # newer one, say) isn't reported.
-        await asyncio.sleep(c.FAILED_SHOW + 0.05)  # the failure above has cleared
         B["reject"] = {"SysFan"}
         before = len(co._failures)
         await co._send(

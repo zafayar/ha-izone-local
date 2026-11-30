@@ -187,6 +187,12 @@ class DataUpdateCoordinator[T]:
     async def async_request_refresh(self):
         await self.async_refresh()
 
+    shutdowns = 0
+
+    async def async_shutdown(self):
+        # Home Assistant calls this when the config entry unloads.
+        self.shutdowns += 1
+
     listener_updates = 0
 
     def async_update_listeners(self):

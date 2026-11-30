@@ -117,6 +117,7 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
         self._wants: dict[PendingKey, _Want] = {}
         self._requests: list[_Request] = []
         self._failed: dict[PendingKey, float] = {}  # key -> show "failed" until
+        self._clear_handle: asyncio.TimerHandle | None = None
         self._loop_task: asyncio.Task | None = None
         self._failures: deque[float] = deque(maxlen=64)  # monotonic times
         self._zeroed_since: float | None = None  # first of a run of zeroed replies
@@ -354,7 +355,10 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
             changes[(index, "Mode")] = mode
             any_on = any_on or mode != c.ZONE_MODE_CLOSE
             if mode == c.ZONE_MODE_AUTO:
-                changes[(index, "Setpoint")] = targets[index].get("Setpoint")
+                # A favourite always stores a setpoint; if one is missing,
+                # the zone keeps its own.
+                if (setpoint := targets[index].get("Setpoint")) is not None:
+                    changes[(index, "Setpoint")] = setpoint
                 whole = whole and not c.sensor_faulted(zone)
         if any_on:
             changes[(None, "SysOn")] = 1  # the controller turns the AC on
@@ -594,6 +598,27 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
         now = time.monotonic()
         self._failed = {k: t for k, t in self._failed.items() if t > now}
         self.async_update_listeners()
+        self._schedule_clear()
+
+    def _schedule_clear(self) -> None:
+        """One timer, for the next "failed" status to clear. A timer, not the
+        loop: a lingering loop would look busy to the next request."""
+        self._cancel_clear()
+        if self._failed:
+            delay = max(0.0, min(self._failed.values()) - time.monotonic())
+            self._clear_handle = asyncio.get_running_loop().call_later(
+                delay, self._clear_failed
+            )
+
+    async def async_shutdown(self) -> None:
+        """The entry is unloading: stop the timer too."""
+        self._cancel_clear()
+        await super().async_shutdown()
+
+    def _cancel_clear(self) -> None:
+        if self._clear_handle is not None:
+            self._clear_handle.cancel()
+            self._clear_handle = None
 
     def _describe(self, key: PendingKey) -> str:
         index, _ = key
@@ -607,9 +632,7 @@ class IZoneCoordinator(DataUpdateCoordinator[IZoneData]):
         _LOGGER.warning("Change not applied: %s", message)
         self._failures.append(time.monotonic())
         self._failed[key] = time.monotonic() + c.FAILED_SHOW
-        # A timer, not the loop, clears it: a lingering loop would look busy
-        # to the next request and never pick it up.
-        asyncio.get_running_loop().call_later(c.FAILED_SHOW, self._clear_failed)
+        self._schedule_clear()
         for request in self._requests:
             if key in request.keys:
                 request.errors.append(message)
